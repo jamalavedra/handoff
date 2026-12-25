@@ -138,16 +138,16 @@ func (c *call) splitOff(r *taskRow, explicit, jobs []string) ([]string, error) {
 	return titles, nil
 }
 
-// startOn sets the workspace's own agent to work on a task triage handed to it; other agents hear of it
-// through their inbox and webhook.
+// startOn sets an agent Handoff runs itself to work on a task triage handed to it; other agents hear of
+// it through their inbox and webhook.
 func (c *call) startOn(r *taskRow, agent *Member) error {
-	var workspaceAgent string
-	if err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&workspaceAgent); err != nil {
+	hosted, err := c.hosted()
+	if err != nil {
 		return err
 	}
 	person := c.requester(r)
-	if agent.ID != workspaceAgent || person == nil {
+	if !hosted[agent.ID] || person == nil {
 		return nil
 	}
-	return c.requestAgent("take_on", r.ID, nil, person)
+	return c.requestAgent("take_on", r.ID, nil, person, agent.ID)
 }

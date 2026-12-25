@@ -518,7 +518,7 @@ func (s *Service) triageOne(ctx context.Context, j triageJob) {
 		return
 	}
 	// Whoever has the task open sees the agent at work on it.
-	pr := &progress{org: j.org, task: j.task, project: d.Task.ProjectID, turn: "triage-" + j.task}
+	pr := &progress{org: j.org, task: j.task, project: d.Task.ProjectID, turn: "triage-" + j.task, agent: agent.Member.ref()}
 	defer s.progressDone(ctx, pr)
 	s.progressStep(ctx, pr, ActivityStep{Type: "tool", Tool: "get_task", Text: "Read “" + d.Task.Title + "”"})
 	// With connected tools (web search…) triage looks things up first; otherwise it answers from the model.

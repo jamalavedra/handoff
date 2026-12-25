@@ -12,21 +12,21 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Replies in a task's chat: when a person @mentions the workspace's own agent (the one with a model,
-// set up in Settings → Triage) or writes on a task that agent owns, the agent reads the task and the
+// Replies in a task's chat: when a person @mentions an agent Handoff runs (the workspace's own, set up in
+// Settings → Triage, or a persona) or writes on a task that agent owns, the agent reads the task and the
 // conversation, does what was asked with the assistant's tools, acting for that person, and answers
 // in the chat. What it finds goes in its reply and its todos' results, as everywhere else.
 
 type replyJob struct{ org, id string }
 
-// requestAgent stores a request for the workspace's agent (a reply to a comment, or taking a task on)
+// requestAgent stores a request for an agent Handoff runs (a reply to a comment, or taking a task on)
 // with the change that caused it, and wakes the worker once that change is committed. The agent works for
 // the author, a person.
-func (c *call) requestAgent(kind, taskID string, commentID *string, author *Member) error {
+func (c *call) requestAgent(kind, taskID string, commentID *string, author *Member, agentID string) error {
 	var id string
-	// A task has at most one take-on waiting (chat_replies_take_on): a second hand-over joins it.
-	err := c.tx.QueryRow(c.ctx, `INSERT INTO chat_replies (org_id, comment_id, task_id, author_id, kind) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, commentID, taskID, author.ID, kind).Scan(&id)
+	// An agent has at most one take-on waiting per task (chat_replies_take_on): a second hand-over joins it.
+	err := c.tx.QueryRow(c.ctx, `INSERT INTO chat_replies (org_id, comment_id, task_id, author_id, kind, agent_id) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, commentID, taskID, author.ID, kind, agentID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -97,7 +97,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		return
 	}
 	// Claim it: only one worker on any server answers a request.
-	var task, author, kind, comment string
+	var task, author, kind, comment, agentID string
+	var agent *string
 	var attempts int
 	err = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
 		// Without the lock, two claims on one task could both pass NOT EXISTS before either commits.
@@ -108,7 +109,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			WHERE id::text = $1 AND state = 'pending' AND (claim_until IS NULL OR claim_until < now())
 			AND NOT EXISTS (SELECT 1 FROM chat_replies o WHERE o.task_id = chat_replies.task_id AND o.id <> chat_replies.id
 				AND o.state = 'pending' AND o.claim_until > now())
-			RETURNING task_id, author_id::text, kind, coalesce(comment_id::text, ''), attempts`, j.id).Scan(&task, &author, &kind, &comment, &attempts)
+			RETURNING task_id, author_id::text, kind, coalesce(comment_id::text, ''), attempts,
+				coalesce(agent_id, (SELECT agent_id FROM triage_settings))::text`, j.id).Scan(&task, &author, &kind, &comment, &attempts, &agent)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return
@@ -117,17 +119,32 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		slog.Error("chat reply: claim", "request", j.id, "err", err)
 		return
 	}
+	if agent != nil {
+		agentID = *agent
+	}
 	finish := func() {
+		var next []string
 		_ = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE chat_replies SET state = 'done', claim_until = NULL WHERE id::text = $1`, j.id)
-			if err != nil || comment == "" {
+			if err != nil {
+				return err
+			}
+			// Another agent asked on this task has been waiting its turn.
+			rows, err := tx.Query(ctx, `SELECT id::text FROM chat_replies WHERE task_id = $1 AND state = 'pending' AND agent_id::text <> $2 ORDER BY created_at LIMIT 1`, task, agentID)
+			if err != nil {
+				return err
+			}
+			if next, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil || comment == "" {
 				return err
 			}
 			// However it ended, the agent isn't looking at the message any more.
 			_, err = tx.Exec(ctx, `DELETE FROM comment_reactions WHERE comment_id::text = $1 AND emoji = '👀'
-				AND member_id = (SELECT agent_id FROM triage_settings)`, comment)
+				AND member_id::text = $2`, comment, agentID)
 			return err
 		})
+		for _, id := range next {
+			s.enqueueReply(replyJob{org: j.org, id: id})
+		}
 	}
 	if attempts > 3 {
 		finish() // it keeps failing; don't spin on it
@@ -143,7 +160,21 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	if err != nil {
 		return
 	}
-	var agentID, title, body, project string
+	// The agent acts for the person, narrowed by its own permissions: a persona kept to some projects
+	// never reads the others, whoever mentions it.
+	typer, err := s.Principal(ctx, org, agentID, "triage")
+	if err != nil {
+		finish()
+		return
+	}
+	typer.Owner, typer.within = person.Member, visible
+	if visible, err = s.VisibleProjects(ctx, typer); IsCode(err, ErrForbidden) {
+		finish()
+		return
+	} else if err != nil {
+		return
+	}
+	var title, body, project string
 	type line struct {
 		author, name, kind, body string
 		replyAuthor, replyName   string // the message it replies to, if any
@@ -152,7 +183,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	var chat []line
 	var todos []TodoOut
 	err = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID); err != nil {
+		if _, _, err := agentSettings(ctx, tx, j.org, agentID); err != nil {
 			return err
 		}
 		var assignee string
@@ -196,7 +227,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		finish() // no agent any more, the task is gone, or the person can't see it
+		finish() // no agent any more, the task is gone, or the person or the agent can't see it
 		return
 	}
 	if err != nil {
@@ -235,12 +266,6 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		msgs[i].Content = clipBytes(msgs[i].Content, 7500)
 	}
 
-	// Show the agent typing while it works.
-	typer, err := s.Principal(ctx, org, agentID, "triage")
-	if err != nil {
-		finish()
-		return
-	}
 	// Taking a task on means claiming it, which also shows the agent working on it in every list. If it
 	// can't (someone else is on it, or it waits on another task), it says so instead of working anyway.
 	if kind == "take_on" {
@@ -259,6 +284,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	if comment != "" {
 		s.agentReact(ctx, typer, comment, "👀", true)
 	}
+	// Show the agent typing while it works.
 	done := make(chan struct{})
 	go func() {
 		tick := time.NewTicker(4 * time.Second)
@@ -277,7 +303,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	// show live to everyone on the task, and the turn ends for them once the reply is posted.
 	out, err := s.AssistantChat(ctx, person, AssistantChatIn{
 		Messages: msgs, Task: task, Turn: "agent-" + j.id,
-		note: fmt.Sprintf(chatReplyNote, task), shared: true, project: project,
+		note: fmt.Sprintf(chatReplyNote, task), shared: true, project: project, agent: agentID,
 	})
 	defer s.progressDone(ctx, &progress{org: j.org, task: task, project: project, turn: "agent-" + j.id})
 	close(done)

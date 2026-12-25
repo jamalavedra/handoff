@@ -19,6 +19,7 @@ type MemberOut struct {
 	ID          string       `json:"id"`
 	Kind        string       `json:"kind"`
 	Name        string       `json:"name"`
+	Emoji       string       `json:"emoji,omitempty"`
 	Email       string       `json:"email,omitempty"`
 	Role        string       `json:"role"`
 	Status      string       `json:"status"`
@@ -30,7 +31,7 @@ type MemberOut struct {
 }
 
 func (c *call) memberOut(m *Member) MemberOut {
-	o := MemberOut{ID: m.ID, Kind: m.Kind, Name: m.Name, Email: m.Email, Role: m.Role, Status: m.Status, CreatedAt: ts(&m.CreatedAt)}
+	o := MemberOut{ID: m.ID, Kind: m.Kind, Name: m.Name, Emoji: m.Emoji, Email: m.Email, Role: m.Role, Status: m.Status, CreatedAt: ts(&m.CreatedAt)}
 	if m.IsAgent() {
 		o.Owner = c.ref(m.OwnerID)
 		perms := m.Permissions

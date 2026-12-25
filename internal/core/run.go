@@ -10,12 +10,13 @@ import (
 
 // Run now: the upcoming occurrence of an automation (a repeating task) assigned to an agent runs at
 // once instead of waiting for its due date. It's that occurrence done early: finishing it schedules
-// the next one interval after its original due date, as usual. The workspace's own agent takes the task on, as when it's handed one; another agent
+// the next one interval after its original due date, as usual. The workspace's own agent or a persona takes the
+// task on, as when it's handed one; another agent
 // with a webhook gets the "due" notification early (task.due), so its webhook fires within seconds.
 
 type RunAutomationOut struct {
 	Agent   *MemberRef `json:"agent"`
-	Via     string     `json:"via" jsonschema:"agent (the workspace's agent does it) or webhook (the agent's webhook is called)"`
+	Via     string     `json:"via" jsonschema:"agent (Handoff runs the agent, which does it) or webhook (the agent's webhook is called)"`
 	Message string     `json:"message"`
 }
 
@@ -48,20 +49,19 @@ func (s *Service) RunAutomation(ctx context.Context, p *Principal, in TaskIDIn) 
 		}
 		out.Agent = c.ref(agent.ID)
 
-		var workspaceAgent string
-		err = c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&workspaceAgent)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		hosted, err := c.hosted()
+		if err != nil {
 			return err
 		}
-		if agent.ID == workspaceAgent {
+		if hosted[agent.ID] {
 			var pending bool
-			if err := c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM chat_replies WHERE task_id = $1 AND kind = 'take_on' AND state = 'pending')`, r.ID).Scan(&pending); err != nil {
+			if err := c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM chat_replies WHERE task_id = $1 AND agent_id = $2 AND kind = 'take_on' AND state = 'pending')`, r.ID, agent.ID).Scan(&pending); err != nil {
 				return err
 			}
 			if pending {
 				return errf(ErrConflict, "%s is already working on this", agent.Name)
 			}
-			if err := c.requestAgent("take_on", r.ID, nil, p.Member); err != nil {
+			if err := c.requestAgent("take_on", r.ID, nil, p.Member, agent.ID); err != nil {
 				return err
 			}
 			out.Via, out.Message = "agent", agent.Name+" is on it"

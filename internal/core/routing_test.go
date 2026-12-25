@@ -50,6 +50,13 @@ func triageModel(t *testing.T, byTitle map[string]map[string]any) (*httptest.Ser
 	}
 }
 
+// readBody reads a request's body and leaves it to be read again.
+func readBody(r *http.Request) []byte {
+	b, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	return b
+}
+
 func setRule(t *testing.T, e *env, p, agent *core.Principal, rule string) {
 	t.Helper()
 	if _, err := e.s.UpdateAgent(e.ctx, p, core.UpdateAgentIn{ID: agent.Member.ID, TakesOn: &rule}); err != nil {
@@ -347,12 +354,11 @@ func TestRambleToTheAssistant(t *testing.T) {
 	turns := 0
 	var prompt string
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
+		raw := readBody(r)
 		var req chatReq
 		_ = json.Unmarshal(raw, &req)
 		sys, _ := req.Messages[0]["content"].(string)
 		if strings.HasPrefix(sys, "You triage") {
-			r.Body = io.NopCloser(bytes.NewReader(raw))
 			routed.Config.Handler.ServeHTTP(w, r)
 			return
 		}

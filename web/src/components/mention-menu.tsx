@@ -49,7 +49,7 @@ export function MentionMenu({ items, active, onPick, onHover }: { items: Item[];
     >
       {item.kind === "member" ? (
         <>
-          <Avatar m={{ id: item.member.id, name: item.member.name, kind: item.member.kind }} className="size-5" />
+          <Avatar m={item.member} className="size-5" />
           <span className="min-w-0 flex-1 truncate">{item.member.name}</span>
           {item.member.kind === "agent" && <span className="shrink-0 text-xs text-muted-foreground">Agent</span>}
         </>

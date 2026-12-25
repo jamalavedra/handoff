@@ -35,7 +35,7 @@ export const api = {
   tool: <T>(name: string, input: unknown = {}) => req<T>("POST", `/api/tools/${name}`, input),
 };
 
-export type MemberRef = { id: string; name: string; kind: "human" | "agent" };
+export type MemberRef = { id: string; name: string; kind: "human" | "agent"; emoji?: string };
 
 export type Task = {
   id: string;
@@ -101,6 +101,7 @@ export type Member = {
   id: string;
   kind: "human" | "agent";
   name: string;
+  emoji?: string;
   email?: string;
   role: string;
   status: string;
@@ -111,6 +112,9 @@ export type Member = {
   created_at: string;
   webhook?: Webhook;
 };
+
+// A persona is an agent with its own instructions, which Handoff runs itself.
+export type Persona = { agent: MemberRef; instructions: string; model?: string; updated_at: string };
 
 export type Event = {
   id: number;

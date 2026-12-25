@@ -1,6 +1,7 @@
 // The agent's activity: what it does while it works (live, from /api/live) and the trail it leaves on
 // its reply. Pure state here; the hook is in agent-activity.ts and the view in components/activity-trail.tsx.
 
+import type { MemberRef } from "./lib";
 import type { Step, TaskRef } from "./assistant-history";
 
 export type ActivityStep = {
@@ -14,9 +15,10 @@ export type ActivityStep = {
 };
 
 // Progress is one live message: a step of a turn, or the turn ending (done).
-export type Progress = { kind: "progress"; task?: string; turn?: string; step?: ActivityStep; done?: boolean };
+export type Progress = { kind: "progress"; task?: string; turn?: string; agent?: MemberRef; step?: ActivityStep; done?: boolean };
 
-export type Trail = { turn?: string; steps: ActivityStep[]; working: boolean };
+// A trail is one turn so far, and who is at work on it.
+export type Trail = { turn?: string; agent?: MemberRef; steps: ActivityStep[]; working: boolean };
 
 export const idle: Trail = { steps: [], working: false };
 
@@ -34,7 +36,7 @@ export function advance(t: Trail, m: Progress): Trail {
   if (m.done) return m.turn === t.turn || !t.turn ? idle : t;
   if (!m.step) return t;
   const steps = m.turn === t.turn ? t.steps : [];
-  return { turn: m.turn, steps: [...steps, m.step].slice(-maxSteps), working: true };
+  return { turn: m.turn, agent: m.agent, steps: [...steps, m.step].slice(-maxSteps), working: true };
 }
 
 const writeTools = ["create_tasks", "update_task", "close_task", "comment"];

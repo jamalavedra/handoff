@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, type MemberRef } from "./lib";
 import { onProgress } from "./live";
 import { advance, follows, idle, line, type Trail } from "./activity";
 
@@ -24,7 +22,7 @@ export function useAgentActivity({ task, turn }: { task?: string; turn?: string 
     return () => { off(); clearTimeout(timer); };
   }, [key, task, turn]);
   const trail = state.key === key ? state.trail : idle;
-  return { steps: trail.steps, working: trail.working };
+  return { steps: trail.steps, working: trail.working, agent: trail.agent };
 }
 
 // Task chats on screen right now, so a reply that lands in one needs no toast.
@@ -48,9 +46,8 @@ export function useChatInView(task: string, visible: boolean) {
 // useAgentLine is one line for a task while the agent works on it, e.g. "Acme Bot · Web · “venues”".
 export function useAgentLine(task?: string) {
   const live = useAgentActivity({ task });
-  const status = useQuery({ queryKey: ["assistant"], queryFn: () => api.tool<{ enabled: boolean; agent?: MemberRef }>("get_assistant"), refetchInterval: false, enabled: !!task });
   if (!live.working) return undefined;
   const last = live.steps.at(-1);
-  const who = status.data?.agent?.name ?? "The agent";
+  const who = live.agent?.name ?? "The agent";
   return last ? `${who} · ${line(last)}` : `${who} is working…`;
 }

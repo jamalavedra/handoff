@@ -56,6 +56,8 @@ type AssistantChatIn struct {
 	// the task (in project) instead of only the person.
 	shared  bool
 	project string
+	// agent is who answers: the workspace's agent, unless the server runs the turn as a persona.
+	agent string
 }
 
 type AssistantTaskRef struct {
@@ -228,14 +230,13 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		turnID = randomID("t", 16)
 	}
 	var st *triageSettings
+	var instructions string
 	err = s.run(ctx, p, func(c *call) error {
-		x := triageSettings{OrgID: p.Org.ID}
-		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text, base_url, model, credential FROM triage_settings`).
-			Scan(&x.AgentID, &x.BaseURL, &x.Model, &x.Credential)
+		var err error
+		st, instructions, err = agentSettings(c.ctx, c.tx, p.Org.ID, in.agent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errf(ErrInvalid, "the assistant isn't set up yet: an admin can choose its agent and model in Admin → Triage")
 		}
-		st = &x
 		return err
 	})
 	if err != nil {
@@ -252,7 +253,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 	if agent.within, err = s.VisibleProjects(ctx, p); err != nil {
 		return out, err
 	}
-	out.Agent = &MemberRef{ID: agent.Member.ID, Name: agent.Member.Name, Kind: agent.Member.Kind}
+	out.Agent = agent.Member.ref()
 	cred, err := s.unseal(st.Credential)
 	if err != nil {
 		return out, errf(ErrInvalid, "the saved model credential can't be read; an admin needs to enter it again in Admin → Triage")
@@ -267,7 +268,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		return AssistantChatOut{Reply: t.reply, Steps: slices.Clone(t.steps), Agent: out.Agent, Changed: t.changed, asked: t.asked, Blocks: slices.Clone(t.blocks)}, nil
 	}
 	out.Steps, out.Changed, out.Blocks = append(out.Steps, t.steps...), t.changed, slices.Clone(t.blocks)
-	a := &assistantRun{s: s, p: p, agent: agent, out: &out, turn: t, turnID: turnID, sessions: extSessions{}}
+	a := &assistantRun{s: s, p: p, agent: agent, instructions: instructions, out: &out, turn: t, turnID: turnID, sessions: extSessions{}}
 	if in.shared {
 		a.task = strings.TrimSpace(in.Task)
 	} else if id := strings.TrimSpace(in.Task); id != "" {
@@ -277,9 +278,9 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		}
 	}
 	// Steps go out as they happen: to the person alone, or to the task's viewers when the server runs it there.
-	a.progress = &progress{org: p.Org.ID, member: p.Member.ID, turn: turnID}
+	a.progress = &progress{org: p.Org.ID, member: p.Member.ID, turn: turnID, agent: out.Agent}
 	if in.shared {
-		a.progress = &progress{org: p.Org.ID, task: strings.TrimSpace(in.Task), project: in.project, turn: turnID}
+		a.progress = &progress{org: p.Org.ID, task: strings.TrimSpace(in.Task), project: in.project, turn: turnID, agent: out.Agent}
 	} else {
 		defer s.progressDone(ctx, a.progress)
 	}
@@ -500,6 +501,9 @@ func (a *assistantRun) systemPrompt(ctx context.Context, in AssistantChatIn) (st
 	if in.note != "" {
 		b.WriteString("\n" + in.note + "\n")
 	}
+	if a.instructions != "" {
+		b.WriteString("\n## Your own instructions\nAn admin of this workspace wrote these for you, " + a.agent.Member.Name + ". Follow them in what you do and how you say it; the rules above still hold.\n\n" + a.instructions + "\n")
+	}
 	return b.String(), nil
 }
 
@@ -643,12 +647,14 @@ func schemaOf[T any]() *jsonschema.Schema {
 }
 
 type assistantRun struct {
-	s      *Service
-	p      *Principal // the person
-	agent  *Principal // the triage agent, acting for them
-	out    *AssistantChatOut
-	turn   *assistantTurn
-	turnID string
+	s     *Service
+	p     *Principal // the person
+	agent *Principal // the agent answering, acting for them
+	// instructions are the agent's own, when it's a persona.
+	instructions string
+	out          *AssistantChatOut
+	turn         *assistantTurn
+	turnID       string
 	// ext are the tools of the workspace's connections (web search…), with sessions kept for the turn.
 	ext      []extTool
 	apps     []extTool // the person's own apps among ext

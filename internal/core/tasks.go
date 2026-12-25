@@ -1129,14 +1129,13 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 	if err := c.notify(newAssignee, "assigned", r.ID, r.Title); err != nil {
 		return nil, err
 	}
-	if newAssignee != nil && newAssignee.IsAgent() && !c.p.Member.IsAgent() {
-		var agentID string
-		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if person := c.asker(newAssignee); person != nil {
+		hosted, err := c.hosted()
+		if err != nil {
 			return nil, err
 		}
-		if agentID == newAssignee.ID {
-			if err := c.requestAgent("take_on", r.ID, nil, c.p.Member); err != nil {
+		if hosted[newAssignee.ID] {
+			if err := c.requestAgent("take_on", r.ID, nil, person, newAssignee.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -1496,16 +1495,21 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 			return err
 		}
 	}
-	// A person talking to the workspace's own agent (by @mention, or on a task it owns) gets an answer
-	// from it in this chat, once this comment is committed.
+	// A person talking to an agent Handoff runs, the workspace's own or a persona (by @mention, or on a
+	// task it owns), gets an answer from it in this chat, once this comment is committed.
 	if !c.p.Member.IsAgent() {
-		var agentID string
-		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		hosted, err := c.hosted()
+		if err != nil {
 			return err
 		}
 		// The agent handed this back for the person's input: their answer hands it to the agent again.
-		resume := waitingOn != "" && waitingOn == c.p.Member.ID && c.members[agentID] != nil
+		var agentID string
+		if waitingOn == c.p.Member.ID {
+			if agentID, err = c.handedBackBy(taskID, hosted); err != nil {
+				return err
+			}
+		}
+		resume := agentID != ""
 		if resume {
 			if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET assignee_id = $2, waiting_on = NULL, updated_at = now() WHERE id = $1`, taskID, agentID); err != nil {
 				return err
@@ -1514,14 +1518,14 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 				return err
 			}
 		}
-		if a := c.members[agentID]; a != nil && (slices.Contains(mentioned, a) || assignee == agentID || resume) {
+		for _, id := range asked(hosted, mentioned, assignee, agentID) {
 			// Stored with the comment, so the request outlives a full queue or a restart.
-			if err := c.requestAgent("reply", taskID, &commentID, c.p.Member); err != nil {
+			if err := c.requestAgent("reply", taskID, &commentID, c.p.Member, id); err != nil {
 				return err
 			}
 		}
 		// Talking on the agent's own task may be worth remembering: capture the chat once it quiets.
-		if assignee == agentID || resume {
+		if hosted[assignee] || resume {
 			dueNow, err := enqueueCapture(c.ctx, c.tx, c.p.Org.ID, taskID, c.p.Member.ID)
 			if err != nil {
 				return err

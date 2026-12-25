@@ -7,6 +7,7 @@ const verbs: Record<string, string> = {
   linked: "added a dependency to", unlinked: "removed a dependency from", trashed: "trashed", restored: "restored",
   approval_requested: "asked to delete", approval_approved: "approved deleting", approval_rejected: "rejected deleting",
   agent_added: "added an agent", agent_revoked: "revoked an agent", agent_permissions_changed: "changed an agent's permissions", agent_takes_on_changed: "changed what an agent takes on",
+  persona_set: "changed the instructions of", persona_removed: "removed the instructions of",
   api_key_created: "created an API key", api_key_revoked: "revoked an API key", project_created: "created a project",
   triaged: "triaged", triage_failed: "couldn't triage", repeat_ended: "ended the repeating series of", run_now: "ran",
   member_invited: "invited someone", member_changed: "changed a member", org_changed: "changed workspace settings", project_changed: "changed a project",
@@ -86,6 +87,7 @@ export function eventDetail(e: Event, names?: Names): string {
     case "triaged": return ((d.changed as string[] | undefined) ?? []).join(", ");
     case "triage_failed": return String(d.error ?? "");
     case "linked": case "unlinked": return `waits on ${d.blocker}`;
+    case "persona_set": case "persona_removed": return String(d.name ?? "");
     case "agent_takes_on_changed": return [d.name, d.takes_on || "nothing"].join(": ");
     case "run_now": return String(d.agent ?? "");
     case "todos_added": return ((d.todos as string[] | undefined) ?? []).join(" · ");

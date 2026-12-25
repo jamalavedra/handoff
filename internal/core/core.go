@@ -101,6 +101,7 @@ type Member struct {
 	Permissions Permissions
 	CreatedAt   time.Time
 	TakesOn     string // what an agent takes on, in plain words (see routing.go)
+	Emoji       string // an agent's avatar; empty for the usual icon
 }
 
 func (m *Member) IsAgent() bool { return m.Kind == "agent" }
@@ -226,12 +227,12 @@ func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error)
 	return err
 }
 
-const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on`
+const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on, emoji`
 
 func scanMember(row pgx.Row) (*Member, error) {
 	m := &Member{}
 	var perms []byte
-	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn); err != nil {
+	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn, &m.Emoji); err != nil {
 		return nil, err
 	}
 	if len(perms) > 0 {
@@ -329,9 +330,10 @@ func (c *call) eventID(taskID, kind string, data map[string]any) (int64, error) 
 
 // MemberRef is how other members appear in outputs.
 type MemberRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Emoji string `json:"emoji,omitempty"`
 }
 
 func (c *call) ref(id string) *MemberRef {
@@ -342,7 +344,11 @@ func (c *call) ref(id string) *MemberRef {
 	if !ok {
 		return &MemberRef{ID: id, Name: "unknown", Kind: "human"}
 	}
-	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind}
+	return m.ref()
+}
+
+func (m *Member) ref() *MemberRef {
+	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind, Emoji: m.Emoji}
 }
 
 // resolveMember accepts "me", "owner", a member id, an email or a name.
