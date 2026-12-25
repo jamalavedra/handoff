@@ -87,7 +87,7 @@ func TestAttachmentTypes(t *testing.T) {
 func TestAttachmentsFollowTheirTaskOrNote(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "files")
-	bob, other := e.person(t, admin, "bob@files.test"), e.org(t, "otherfiles")
+	bob, other := e.person(t, admin, "bob"), e.org(t, "otherfiles")
 	if _, err := e.s.CreateProject(e.ctx, admin, core.CreateProjectIn{Name: "Board", Visibility: "private"}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestAttachmentsFollowTheirTaskOrNote(t *testing.T) {
 func TestDeleteAttachment(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "unfile")
-	bob, carol := e.person(t, admin, "bob@unfile.test"), e.person(t, admin, "carol@unfile.test")
+	bob, carol := e.person(t, admin, "bob"), e.person(t, admin, "carol")
 	reader := e.agent(t, admin, "Reader", &core.Permissions{Projects: []string{"*"}, Actions: []string{core.ActRead}})
 	on := core.FileParent{Task: e.create(t, admin, core.NewTask{Title: "Files"})[0].ID}
 	if _, err := e.attach(reader, on, "x.txt", "x"); !core.IsCode(err, core.ErrForbidden) {
@@ -270,7 +270,7 @@ func TestAgentReadsAttachments(t *testing.T) {
 func TestFileLinksInPreviews(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "fileping")
-	bob := e.person(t, admin, "bob@fileping.test")
+	bob := e.person(t, admin, "bob")
 	task := e.create(t, admin, core.NewTask{Title: "Files"})[0]
 	e.say(t, admin, core.CommentIn{ID: task.ID, Body: "@bob ![shot.png](/api/files/1) and [plan.pdf](/api/files/2), see [docs](https://example.com)"})
 	if n := unread(t, e, bob); len(n.Notifications) != 1 || n.Notifications[0].Excerpt != "@bob shot.png and plan.pdf, see [docs](https://example.com)" {

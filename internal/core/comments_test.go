@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -10,24 +9,6 @@ import (
 
 	"github.com/joalavedra/handoff/internal/core"
 )
-
-// person invites someone to the workspace and returns them signed in on the web.
-func (e *env) person(t *testing.T, admin *core.Principal, email string) *core.Principal {
-	t.Helper()
-	if _, err := e.s.Invite(e.ctx, admin, core.InviteIn{Email: email}); err != nil {
-		t.Fatal(err)
-	}
-	name, _, _ := strings.Cut(email, "@")
-	m, err := e.s.MemberForLogin(e.ctx, admin.Org, email, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := e.s.Principal(e.ctx, admin.Org, m.ID, "web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
 
 func (e *env) say(t *testing.T, p *core.Principal, in core.CommentIn) core.CommentOut {
 	t.Helper()
@@ -41,7 +22,7 @@ func (e *env) say(t *testing.T, p *core.Principal, in core.CommentIn) core.Comme
 func TestEditComment(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "edits")
-	bob := e.person(t, admin, "bob@edits.test")
+	bob := e.person(t, admin, "bob")
 	bot := e.agent(t, admin, "Acme Bot", nil)
 	task := e.create(t, admin, core.NewTask{Title: "Plan the trip"})[0]
 	orig := e.say(t, bob, core.CommentIn{ID: task.ID, Body: "Take the **night bus** or the train"})
@@ -96,7 +77,7 @@ func TestEditComment(t *testing.T) {
 		t.Fatalf("event: %+v", ev)
 	}
 	for _, ev := range d.Events {
-		if strings.Contains(asJSON(t, ev), "or the train") {
+		if strings.Contains(asJSON(ev), "or the train") {
 			t.Fatalf("history keeps the old text: %+v", ev)
 		}
 	}
@@ -121,7 +102,7 @@ func TestEditComment(t *testing.T) {
 func TestEditNotifiesOnlyNewMentions(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "editping")
-	bob, carol := e.person(t, admin, "bob@editping.test"), e.person(t, admin, "carol@editping.test")
+	bob, carol := e.person(t, admin, "bob"), e.person(t, admin, "carol")
 	task := e.create(t, admin, core.NewTask{Title: "Ship it"})[0]
 	b, c := "@"+bob.Member.Name, "@"+carol.Member.Name
 	m := e.say(t, admin, core.CommentIn{ID: task.ID, Body: b + " please look"})
@@ -149,7 +130,7 @@ func TestEditNotifiesOnlyNewMentions(t *testing.T) {
 func TestDeleteComment(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "deletes")
-	bob := e.person(t, admin, "bob@deletes.test")
+	bob := e.person(t, admin, "bob")
 	bot := e.agent(t, admin, "Acme Bot", nil)
 	hook := e.agent(t, admin, "Watcher", nil)
 	task := e.create(t, admin, core.NewTask{Title: "Plan the trip"})[0]
@@ -190,7 +171,7 @@ func TestDeleteComment(t *testing.T) {
 		t.Fatal(err1, err2, err3)
 	}
 	for name, v := range map[string]any{"get_task": d, "search": tasks, "inbox": unread(t, e, bob), "activity": act, "what_changed": feed} {
-		if s := asJSON(t, v); strings.Contains(s, "hunter2") {
+		if s := asJSON(v); strings.Contains(s, "hunter2") {
 			t.Fatalf("%s still shows it: %s", name, s)
 		}
 	}
@@ -223,7 +204,7 @@ func TestDeleteComment(t *testing.T) {
 func TestCommentChangesFollowVisibility(t *testing.T) {
 	e := setup(t)
 	admin := e.org(t, "editpriv")
-	bob := e.person(t, admin, "bob@editpriv.test")
+	bob := e.person(t, admin, "bob")
 	other := e.org(t, "elsewhere")
 	if _, err := e.s.CreateProject(e.ctx, admin, core.CreateProjectIn{Name: "Board", Visibility: "private"}); err != nil {
 		t.Fatal(err)
@@ -267,7 +248,7 @@ func TestEditAsksAgentAndDeleteCallsItOff(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if s := asJSON(t, reqs()); !strings.Contains(s, "@Acme Bot when does the bus leave?") || strings.Contains(s, "hunter2") {
+	if s := asJSON(reqs()); !strings.Contains(s, "@Acme Bot when does the bus leave?") || strings.Contains(s, "hunter2") {
 		t.Fatalf("what the model read: %s", s)
 	}
 	// A request still waiting when its message is deleted is called off.
@@ -294,13 +275,4 @@ func TestEditAsksAgentAndDeleteCallsItOff(t *testing.T) {
 	}); err != nil || state != "done" {
 		t.Fatalf("request after deletion: %q %v", state, err)
 	}
-}
-
-func asJSON(t *testing.T, v any) string {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }

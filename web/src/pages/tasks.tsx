@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Bot, Check, CircleAlert, Flag, ListChecks, Lock, MessageCircleQuestion, Repeat as RepeatIcon, RotateCcw } from "lucide-react";
-import { ago, api, cn, projectName, type Event, type Project, type Task } from "../lib";
+import { ago, api, cn, projectName, type Event, type Project, type Property, type SavedView, type Task } from "../lib";
 import { EmojiPicker } from "../components/emoji";
 import { Avatar, Card, DuePill, Empty, ErrorText, PageHeader, TaskCheck, Who } from "../components/app";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,17 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { InlineNewTask } from "../components/quickadd";
 import { agentOnIt, isoDate } from "../quickadd";
-import { arrange, emptyFilter, filterTasks, type ListPrefs, type Prop, type Rows } from "../tasklist";
-import { TaskToolbar, useListPrefs } from "../components/task-toolbar";
+import { activeFilters, arrange, choosable, dueQuery, emptyFilter, filterTasks, groupTasks, orderGroups, propText, shownProps, sortTasks, type Ctx, type DueFilter, type ListPrefs, type Rows } from "../tasklist";
+import { TaskToolbar } from "../components/task-toolbar";
+import { PropChip, usePeople } from "../components/property-field";
+import { PropertiesDialog } from "../components/properties-dialog";
+import { ViewBar } from "../components/views";
+import { PageBar, PageMenu, SavePage } from "../components/saved-pages";
+import { useListView, useRows, useViews, type ListView } from "../hooks/use-list-view";
 import { useMe } from "../main";
 import { SettingsHeader } from "./settings";
-import { Board, useView } from "./board";
+import { Board } from "./board";
+import { TableView } from "./table";
 import { TaskLink } from "../components/tasklink";
 import { completedText, patchTask, reopen, undoableClose, useChangeFlash, useTriageReveal } from "../components/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,20 +37,16 @@ export function useInvalidate() {
 }
 
 // How rows look, from the list's view settings: compact or comfortable, and which properties show.
-// Lists outside a toolbar (trash, board) get the defaults.
-const RowLook = createContext<{ rows: Rows; hidden: Prop[] }>({ rows: "comfortable", hidden: [] });
+// Lists outside a toolbar (trash, team) get the defaults.
+const RowLook = createContext<{ rows: Rows; shown: string[]; properties: Property[] }>({ rows: "comfortable", shown: choosable("list", []), properties: [] });
 
-export function TaskRow({ t, action }: { t: Task; action?: React.ReactNode }) {
-  const me = useMe();
-  const look = useContext(RowLook);
-  const shows = (p: Prop) => !look.hidden.includes(p);
-  const compact = look.rows === "compact";
+// useToggleDone completes or reopens a task. The checkbox answers immediately; the server catches up,
+// and Undo reopens. `wasClosed` is the state at click time: the optimistic patch flips it before
+// onSuccess runs.
+export function useToggleDone(t: Task) {
   const invalidate = useInvalidate();
   const qc = useQueryClient();
-  const closed = t.status === "done" || t.status === "cancelled";
-  // The checkbox answers immediately; the server catches up, and Undo reopens.
-  // `wasClosed` is the state at click time: the optimistic patch flips `closed` before onSuccess runs.
-  const toggle = useMutation({
+  return useMutation({
     mutationFn: (wasClosed: boolean) => (wasClosed ? reopen(t.id) : api.tool<{ next?: Task }>("close_task", { id: t.id, status: "done", today: isoDate(new Date()) })),
     onMutate: (wasClosed) => patchTask(qc, t.id, { status: wasClosed ? "open" : "done" }),
     onError: (_e, _v, rollback) => rollback?.(),
@@ -55,6 +57,16 @@ export function TaskRow({ t, action }: { t: Task; action?: React.ReactNode }) {
     },
     onSettled: invalidate,
   });
+}
+
+export function TaskRow({ t, action }: { t: Task; action?: React.ReactNode }) {
+  const me = useMe();
+  const look = useContext(RowLook);
+  const shows = (p: string) => look.shown.includes(p);
+  const props = look.shown.flatMap((k) => { const p = look.properties.find((x) => x.id === k); const v = p && t.props?.[p.name]; return v === undefined ? [] : [{ p: p!, text: propText(p!.type, v) }]; });
+  const compact = look.rows === "compact";
+  const closed = t.status === "done" || t.status === "cancelled";
+  const toggle = useToggleDone(t);
   const flash = useChangeFlash(t.id, t.updated_at);
   const reveal = useTriageReveal(t.triage);
   const agentWorking = agentOnIt(t);
@@ -79,6 +91,7 @@ export function TaskRow({ t, action }: { t: Task; action?: React.ReactNode }) {
             <span className="truncate">{t.agent_note.split("\n")[0]}</span>
           </span>
         )}
+        {props.length > 0 && !compact && <span className="mt-1 flex min-w-0 flex-wrap gap-1">{props.map(({ p, text }) => <PropChip key={p.id} title={`${p.name}: ${text}`}>{text}</PropChip>)}</span>}
       </TaskLink>
       <div className="flex shrink-0 items-center gap-1.5">
         {t.claimed_by && !closed && (
@@ -131,41 +144,89 @@ function TaskListSkeleton() {
 }
 
 export function MyTasksPage() {
-  const [view, setView] = useView();
-  const [prefs, setPrefs] = useListPrefs();
-  const q = useQuery({ queryKey: ["tasks", "mine"], queryFn: allMyOpenTasks });
-  const recent = useQuery({ queryKey: ["tasks", "recent-done"], queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { assignee: "me", status: ["done"], sort: "recent", limit: 20 }) });
+  return <MyTasks title="My tasks" scope="mine" path="/" canSave empty="Nothing assigned to you. Agents can assign tasks to you too." />;
+}
+
+// TodayPage is the reader's own tasks that are due today or overdue, from every project.
+export function TodayPage() {
+  return <MyTasks title="Today" scope="today" path="/today" due="today" saved={{ group_by: "due" }} empty="Nothing due today." />;
+}
+
+// SavedPage is a list someone saved as a page: a project's tasks, or their own.
+export function SavedPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  const views = useViews();
+  const page = views.data?.views.find((v) => v.id === id && v.page);
+  if (!page) return <><ErrorText error={views.error} />{views.isLoading ? <TaskListSkeleton /> : <Card><Empty>This page was deleted, or it isn’t yours.</Empty></Card>}</>;
+  if (page.project_id) return <ProjectView key={id} id={page.project_id} page={page} />;
+  return <MyTasks key={id} title={page.name} scope={id} path={`/pages/${id}`} saved={page.config} page={page} empty="Nothing assigned to you." />;
+}
+
+// MyTasks lists the reader's own open tasks. due limits it to those, whatever else is filtered.
+function MyTasks({ title, scope, path, saved, due, page, canSave, empty }: { title: string; scope: string; path: string; saved?: unknown; due?: DueFilter; page?: SavedView; canSave?: boolean; empty: string }) {
+  const view = useListView(scope, path, saved);
+  const { prefs } = view;
+  const people = usePeople();
+  const range = dueQuery(due ? [due] : prefs.filter.due);
+  const q = useQuery({ queryKey: ["tasks", "mine", range], queryFn: () => allTasks({ assignee: "me", sort: "recent", ...range }), placeholderData: (prev, last) => (last?.queryKey[1] === "mine" && !due ? prev : undefined) });
+  const recent = useQuery({ queryKey: ["tasks", "recent-done", due ? range : {}], queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { assignee: "me", status: ["done"], sort: "recent", limit: 20, ...(due ? range : {}) }) });
   const [query, setQuery] = useState("");
-  const board = view === "board";
+  const [saving, setSaving] = useState(false);
   const completed = recent.data && filterTasks(recent.data.tasks, prefs.filter, undefined, query);
   return (
-    <RowLook.Provider value={prefs}>
-      <PageHeader title="My tasks"><TaskToolbar prefs={prefs} onChange={setPrefs} query={query} onQuery={setQuery} view={view} onView={setView} link="/" /></PageHeader>
-      <InlineNewTask />
-      {board ? (
-        <Board tasks={q.data && filterTasks(q.data.tasks, prefs.filter, undefined, query)} done={completed} />
-      ) : (
-        <ArrangedList tasks={q.data?.tasks} prefs={prefs} query={query} onClear={() => { setPrefs({ filter: emptyFilter }); setQuery(""); }} empty="Nothing assigned to you. Agents can assign tasks to you too." />
-      )}
-      {!board && prefs.showDone && !!completed?.length && (
+    <Look prefs={prefs}>
+      <PageHeader title={title}>
+        {page && <PageMenu page={page} />}
+        <TaskToolbar view={view} layouts={["list", "board"]} query={query} onQuery={setQuery} people={people} onSavePage={canSave ? () => setSaving(true) : undefined} />
+      </PageHeader>
+      {page && <PageBar page={page} view={view} />}
+      <InlineNewTask due={due ? isoDate(new Date()) : undefined} />
+      <ErrorText error={q.error} />
+      <Tasks tasks={q.data?.tasks} done={recent.data?.tasks} view={view} ctx={{ people }} query={query} onQuery={setQuery} empty={empty} />
+      {prefs.layout !== "board" && prefs.show_done && !!completed?.length && (
         <section className="mt-8" aria-label="Completed">
           <h2 className="mb-2 px-1 text-[13px] font-medium text-muted-foreground">Completed</h2>
           <TaskList tasks={completed} empty="" />
         </section>
       )}
-    </RowLook.Provider>
+      {saving && <SavePage view={view} onClose={() => setSaving(false)} />}
+    </Look>
   );
 }
 
-// ArrangedList is a task list in the order, filter and grouping picked in the toolbar. Flat unless
-// grouping by due date is on.
-function ArrangedList({ tasks, prefs, query, empty, onClear }: { tasks?: Task[]; prefs: ListPrefs; query: string; empty: string; onClear: () => void }) {
-  if (!tasks || tasks.length === 0) return <TaskList tasks={tasks} empty={empty} />;
-  const sections = arrange(tasks, prefs, undefined, query);
-  if (!sections.length) {
-    return <Card><Empty>{query ? `No tasks match “${query}”.` : "No tasks match these filters."} <button className="underline underline-offset-2 hover:text-foreground" onClick={onClear}>{query ? "Clear search" : "Clear filters"}</button></Empty></Card>;
+function Look({ prefs, properties = [], children }: { prefs: ListPrefs; properties?: Property[]; children: React.ReactNode }) {
+  const [rows] = useRows();
+  return <RowLook.Provider value={{ rows, shown: shownProps(prefs, properties), properties }}>{children}</RowLook.Provider>;
+}
+
+// Tasks is a task list in the layout, order, filter and grouping picked in its toolbar. done are the
+// latest finished tasks, which a board by status shows in its last column. table is what a project's
+// table needs besides.
+function Tasks({ tasks, done, view, ctx, query, onQuery, empty, table }: {
+  tasks?: Task[];
+  done?: Task[];
+  view: ListView;
+  ctx: Ctx;
+  query: string;
+  onQuery: (q: string) => void;
+  empty: string;
+  table?: { project: string; onAddProperty: () => void };
+}) {
+  const { prefs, change } = view;
+  if (prefs.layout === "board") {
+    const all = tasks && (byStatus(prefs) ? [...tasks, ...(done ?? []).filter((d) => !tasks.some((t) => t.id === d.id))] : tasks);
+    const groups = all && orderGroups(groupTasks(sortTasks(filterTasks(all, prefs.filter, ctx, query), prefs.sort), prefs.group_by, ctx), prefs.columns);
+    return <Board groups={groups} onOrder={(columns) => change({ columns })} />;
   }
-  if (!prefs.group) return <TaskList tasks={sections[0].tasks} empty="" />;
+  if (!tasks || (tasks.length === 0 && !table && !activeFilters(prefs.filter))) return <TaskList tasks={tasks} empty={empty} />;
+  const sections = arrange(tasks, prefs, ctx, query);
+  // The server already leaves out what a due filter does, so an empty answer can be the filter's doing.
+  if (!sections.length && (tasks.length > 0 || activeFilters(prefs.filter) > 0)) {
+    return <Card><Empty>{query ? `No tasks match “${query}”.` : "No tasks match these filters."} <button className="underline underline-offset-2 hover:text-foreground" onClick={() => { change({ filter: emptyFilter }); onQuery(""); }}>{query ? "Clear search" : "Clear filters"}</button></Empty></Card>;
+  }
+  if (prefs.layout === "table" && table) return <TableView groups={sections} prefs={prefs} properties={ctx.properties ?? []} onChange={change} {...table} />;
+  if (!sections.length) return <TaskList tasks={[]} empty={empty} />;
+  if (!prefs.group_by) return <TaskList tasks={sections[0].tasks} empty="" />;
   return sections.map((s) => (
     <section key={s.key} className="mb-6" aria-label={s.title}>
       <h2 className={cn("mb-2 flex items-baseline gap-2 px-1 text-[13px] font-medium", s.key === "overdue" ? "text-red-600" : "text-muted-foreground")}>
@@ -175,6 +236,8 @@ function ArrangedList({ tasks, prefs, query, empty, onClear }: { tasks?: Task[];
     </section>
   ));
 }
+
+const byStatus = (p: ListPrefs) => !p.group_by || p.group_by === "status";
 
 // Search, sort and filter run over the whole list, so page through search_tasks at its max page size.
 async function allTasks(query: Record<string, unknown>) {
@@ -186,7 +249,6 @@ async function allTasks(query: Record<string, unknown>) {
     if (r.tasks.length < page) return { tasks };
   }
 }
-const allMyOpenTasks = () => allTasks({ assignee: "me", sort: "recent" });
 
 function ProjectChip({ active, onClick, name, n }: { active: boolean; onClick: () => void; name: string; n: number }) {
   return (
@@ -238,43 +300,61 @@ export function ProjectsPage() {
 
 export function ProjectPage() {
   const { id } = useParams({ strict: false }) as { id: string };
-  const [prefs, setPrefs] = useListPrefs();
-  const showDone = prefs.showDone;
-  const [view, setView] = useView();
-  const done = useQuery({ queryKey: ["tasks", "project", id, "done"], enabled: view === "board", queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { project: id, status: ["done"], sort: "recent", limit: 20 }) });
+  return <ProjectView id={id} />;
+}
+
+// ProjectView is a project's tasks and notes, or a list of its tasks saved as a page.
+function ProjectView({ id, page }: { id: string; page?: SavedView }) {
+  const search = useSearch({ strict: false }) as { tab?: string; view?: string };
+  const views = useViews();
+  const mine = views.data?.views.filter((v) => v.project_id === id && !v.page) ?? [];
+  const active = mine.find((v) => v.id === search.view);
+  const view = useListView(page?.id ?? id, page ? `/pages/${page.id}` : `/projects/${id}`, (page ?? active)?.config, active?.id);
+  const { prefs } = view;
+  const showDone = prefs.show_done;
+  const people = usePeople();
+  const done = useQuery({ queryKey: ["tasks", "project", id, "done"], enabled: prefs.layout === "board" && byStatus(prefs), queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { project: id, status: ["done"], sort: "recent", limit: 20 }) });
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
-  const q = useQuery({ queryKey: ["tasks", "project", id, showDone], queryFn: () => allTasks({ project: id, include_done: showDone }) });
+  const range = dueQuery(prefs.filter.due);
+  const q = useQuery({ queryKey: ["tasks", "project", id, showDone, range], queryFn: () => allTasks({ project: id, include_done: showDone, ...range }), placeholderData: (prev, last) => (last?.queryKey[2] === id ? prev : undefined) });
   const p = projects.data?.projects.find((x) => x.id === id);
   const invalidate = useInvalidate();
   const setEmoji = useMutation({ mutationFn: (emoji: string) => api.tool("update_project", { project: id, emoji }), onSuccess: invalidate });
   // Tasks or the project's notes, kept in the address so Back from a note lands on the notes.
-  const notesTab = (useSearch({ strict: false }) as { tab?: string }).tab === "notes";
+  const notesTab = !page && search.tab === "notes";
   const navigate = useNavigate();
   const setTab = (tab?: string) => navigate({ to: ".", search: (s) => ({ ...s, tab }), replace: true });
   const notes = useProjectNotes(id);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
+  const [editingProperties, setEditingProperties] = useState(false);
+  const properties = p?.properties ?? [];
+  // A saved view's look arrives with the views: until then the list would show in another one.
+  const ready = page || !search.view || !views.isLoading;
+  const [saving, setSaving] = useState(false);
   return (
-    <RowLook.Provider value={prefs}>
-      <PageHeader title={p ? projectName(p) : "Project"}>
-        {p && <EmojiPicker value={p.emoji ?? ""} onChange={(emoji) => setEmoji.mutate(emoji)} label="Project emoji" />}
-        {notesTab ? <NewNote project={id} /> : <TaskToolbar prefs={prefs} onChange={setPrefs} query={query} onQuery={setQuery} view={view} onView={setView} link={`/projects/${id}`} onEdit={p ? () => setEditing(true) : undefined} />}
+    <Look prefs={prefs} properties={properties}>
+      <PageHeader title={page?.name ?? (p ? projectName(p) : "Project")}>
+        {page && <PageMenu page={page} />}
+        {p && !page && <EmojiPicker value={p.emoji ?? ""} onChange={(emoji) => setEmoji.mutate(emoji)} label="Project emoji" />}
+        {notesTab ? <NewNote project={id} /> : <TaskToolbar view={view} layouts={["list", "board", "table"]} query={query} onQuery={setQuery} properties={properties} people={people} onEdit={p ? () => setEditing(true) : undefined} onEditProperties={p ? () => setEditingProperties(true) : undefined} onSavePage={page ? undefined : () => setSaving(true)} />}
       </PageHeader>
-      <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0" role="tablist" aria-label="Show">
+      {!page && <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0" role="tablist" aria-label="Show">
         <ProjectChip active={!notesTab} onClick={() => setTab(undefined)} name="Tasks" n={p?.open_tasks ?? q.data?.tasks.length ?? 0} />
         <ProjectChip active={notesTab} onClick={() => setTab("notes")} name="Notes" n={notes.notes?.length ?? 0} />
-      </div>
+      </div>}
       <ErrorText error={setEmoji.error} />
       {notesTab ? <><ErrorText error={notes.error} /><ProjectNotes notes={notes.notes} more={notes.hasNextPage ? () => notes.fetchNextPage() : undefined} loadingMore={notes.isFetchingNextPage} /></> : (
         <>
+          {page ? <PageBar page={page} view={view} /> : <ViewBar project={id} views={mine} active={active} view={view} />}
           <InlineNewTask project={id} />
-          {view === "board"
-            ? <Board tasks={q.data && filterTasks(q.data.tasks.filter((t) => t.status !== "done" && t.status !== "cancelled"), prefs.filter, undefined, query)} done={done.data && filterTasks(done.data.tasks, prefs.filter, undefined, query)} />
-            : <ArrangedList tasks={q.data?.tasks} prefs={prefs} query={query} onClear={() => { setPrefs({ filter: emptyFilter }); setQuery(""); }} empty="No tasks here yet." />}
+          <Tasks tasks={ready ? q.data?.tasks : undefined} done={done.data?.tasks} view={view} ctx={{ properties, people }} query={query} onQuery={setQuery} empty="No tasks here yet." table={{ project: id, onAddProperty: () => setEditingProperties(true) }} />
         </>
       )}
       {p && <EditProjectDialog key={String(editing)} open={editing} project={p} onClose={() => setEditing(false)} />}
-    </RowLook.Provider>
+      {saving && <SavePage project={id} view={view} onClose={() => setSaving(false)} />}
+      <PropertiesDialog open={editingProperties} project={id} properties={properties} onClose={() => setEditingProperties(false)} onAdded={(added) => { if (prefs.visible) view.change({ visible: [...prefs.visible, added] }); }} />
+    </Look>
   );
 }
 

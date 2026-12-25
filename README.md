@@ -12,7 +12,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 
 **Tasks and notes**
 - **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
-- **Projects** are company-wide or private, with a list and a board. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
+- **Projects** are company-wide or private, with a list, a board and a table. Give one its own **properties** (select, multi-select, person, date, text, number) to track customers or candidates, and save **views** of it for yourself or everyone; agents read and set the same properties.
+- **Today** lists what's due or overdue for you across projects, and any filtered list can be saved as a page in your sidebar. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
 - **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages.
 - **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents can list them and read the text ones.
 - **Copy for agent** on a task, note or message copies a short block any connected agent can act on.

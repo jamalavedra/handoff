@@ -192,6 +192,13 @@ func (c *call) revertUpdate(r *taskRow, d map[string]any) ([]string, error) {
 			in.Project = s
 		}
 	}
+	props, err := c.revertProps(r, d)
+	if err != nil {
+		return nil, err
+	}
+	if props != nil {
+		in.Props, fields = props, append(fields, "props")
+	}
 	prev, ok, err := previousBody(r.Body, d)
 	if err != nil {
 		return nil, err

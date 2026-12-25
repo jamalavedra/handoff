@@ -73,7 +73,17 @@ export type Task = {
   // Its steps, in order (only from get_task), and how far along they are (in lists too).
   todos?: Todo[];
   todo_progress?: TodoProgress;
+  // The project's own properties that are set, by name.
+  props?: Record<string, PropValue>;
 };
+
+// A property a project adds to its tasks, and what a task can hold for it (a person as who they are).
+export type Property = { id: string; name: string; type: "select" | "multi_select" | "person" | "date" | "text" | "number"; options?: string[] };
+export type PropValue = string | number | string[] | MemberRef;
+
+// A saved way to show a project's tasks: shared with everyone in it, or the reader's own.
+// A page is a view in the reader's sidebar; without a project, it shows their own tasks.
+export type SavedView = { id: string; name: string; project_id?: string; shared: boolean; page?: boolean; config: unknown };
 
 // A note is a markdown document inside a project: the team's context for it, which the agent reads too.
 export type Note = {
@@ -91,7 +101,7 @@ export type Note = {
   url: string;
 };
 
-export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; members?: string[] };
+export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; members?: string[]; properties?: Property[] };
 
 export type Permissions = { projects: string[]; actions: string[]; approval: string[] };
 

@@ -1,42 +1,26 @@
-import { useState, type ReactNode } from "react";
-import { useMutation } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ArrowRight, MoreHorizontal } from "lucide-react";
+import { toast } from "sonner";
 import { api, cn, type Task } from "../lib";
-import { Card, Empty, ErrorText } from "../components/app";
-import { boardColumn, isoDate, type BoardColumn } from "../quickadd";
-import { TaskRow, useInvalidate } from "./tasks";
+import { Card, Empty } from "../components/app";
+import { markLocal, saveTask, undoable } from "../components/feedback";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { isoDate } from "../quickadd";
+import { move, type Group } from "../tasklist";
+import { inversePatch, type TaskPatch } from "../undo";
+import { TaskRow } from "./tasks";
 import { useTaskDrop } from "../hooks/use-selection";
 
-export type View = "list" | "board";
-const key = "handoff-view";
-
-export function useView(): [View, (v: View) => void] {
-  const [v, setV] = useState<View>(() => {
-    try {
-      return localStorage.getItem(key) === "board" ? "board" : "list";
-    } catch {
-      return "list";
-    }
-  });
-  const set = (n: View) => {
-    setV(n);
-    try {
-      localStorage.setItem(key, n);
-    } catch {
-      // private mode: keep it for this page only
-    }
-  };
-  return [v, set];
-}
-
-const columns: { key: BoardColumn; title: string; empty: string }[] = [
-  { key: "todo", title: "To do", empty: "Nothing to do" },
-  { key: "working", title: "Working", empty: "Nobody is on anything" },
-  { key: "done", title: "Done", empty: "Nothing done yet" },
+export const statusChoices = [
+  { value: "open", label: "To do" },
+  { value: "in_progress", label: "Working" },
+  { value: "done", label: "Done" },
 ];
 
-async function moveTask(t: Task, to: BoardColumn) {
+async function moveTask(t: Task, to: string) {
   if (to === "done") return api.tool("close_task", { id: t.id, status: "done", today: isoDate(new Date()) });
-  if (to === "working") return api.tool("update_task", { id: t.id, status: "in_progress" });
+  if (to === "in_progress") return api.tool("update_task", { id: t.id, status: "in_progress" });
   let status = t.status;
   if (t.claimed_by) {
     await api.tool("release_task", { id: t.id });
@@ -46,12 +30,12 @@ async function moveTask(t: Task, to: BoardColumn) {
 }
 
 // DropColumn is a board column that takes dragged task cards (Board and Team).
-export function DropColumn({ label, onDrop, children }: { label: string; onDrop: (ids: string[]) => void; children: ReactNode }) {
+export function DropColumn({ label, onDrop, disabled, children }: { label: string; onDrop: (ids: string[]) => void; disabled?: boolean; children: ReactNode }) {
   const drop = useTaskDrop(onDrop);
   return (
     <section
       aria-label={label}
-      {...drop.props}
+      {...(disabled ? {} : drop.props)}
       className={cn("flex w-[82vw] max-w-xs shrink-0 snap-start flex-col gap-2 self-start rounded-2xl bg-accent p-2 transition-colors md:w-72", drop.over && "bg-accent ring-2 ring-ring")}
     >
       {children}
@@ -68,30 +52,49 @@ export function DragCard({ t, moving }: { t: Task; moving: boolean }) {
   );
 }
 
-// Board shows open tasks plus recently done ones in To do / Working / Done; drag a card (or a selection) to move it.
-export function Board({ tasks, done }: { tasks?: Task[]; done?: Task[] }) {
-  const invalidate = useInvalidate();
-  const move = useMutation({ mutationFn: (v: { ts: Task[]; to: BoardColumn }) => Promise.all(v.ts.map((t) => moveTask(t, v.to))), onSettled: invalidate });
-  if (!tasks) return <Card><Empty>Loading…</Empty></Card>;
-  const all = [...tasks, ...(done ?? []).filter((d) => !tasks.some((t) => t.id === d.id))];
-  const byId = new Map(all.map((t) => [t.id, t]));
+// useMoveTasks puts tasks in a group: a status, which may release a claim, or a field's value. A field
+// can be put back with Undo.
+export function useMoveTasks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tasks, set }: { tasks: Task[]; set: TaskPatch; title?: string }) =>
+      Promise.all(tasks.map((t) => { markLocal(t.id); return typeof set.status === "string" ? moveTask(t, set.status) : saveTask(t.id, set); })),
+    onSuccess: (_r, { tasks, set, title }) => {
+      if (set.status || !title) return;
+      const what = tasks.length === 1 ? `“${tasks[0].title}”` : `${tasks.length} tasks`;
+      undoable(qc, `Moved ${what} to ${title}`, () => Promise.all(tasks.map((t) => saveTask(t.id, inversePatch(t, set)))));
+    },
+    onError: (e) => toast.error(e.message),
+    onSettled: () => qc.invalidateQueries(),
+  });
+}
+
+// Board shows tasks in a column per group; drag a card (or a selection) to change what it's grouped by.
+// Columns move from their menu, in an order kept with the view.
+export function Board({ groups, onOrder }: { groups?: Group<Task>[]; onOrder: (keys: string[]) => void }) {
+  const moving = useMoveTasks();
+  if (!groups) return <Card><Empty>Loading…</Empty></Card>;
+  const byId = new Map(groups.flatMap((g) => g.tasks).map((t) => [t.id, t]));
+  const keys = groups.map((g) => g.key);
   return (
-    <>
-      <ErrorText error={move.error} />
-      <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
-        {columns.map((c) => {
-          const items = all.filter((t) => boardColumn(t) === c.key);
-          return (
-            <DropColumn key={c.key} label={c.title} onDrop={(ids) => { const ts = ids.flatMap((id) => byId.get(id) ?? []).filter((t) => boardColumn(t) !== c.key); if (ts.length) move.mutate({ ts, to: c.key }); }}>
-              <h2 className="flex items-baseline gap-2 px-2 pt-1 text-[13px] font-medium text-muted-foreground">
-                {c.title}<span className="font-normal text-muted-foreground/70">{items.length}</span>
-              </h2>
-              {items.map((t) => <DragCard key={t.id} t={t} moving={move.isPending && !!move.variables?.ts.includes(t)} />)}
-              {items.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted-foreground/70">{c.empty}</div>}
-            </DropColumn>
-          );
-        })}
-      </div>
-    </>
+    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
+      {groups.map((g, i) => (
+        <DropColumn key={g.key} label={g.title} disabled={!g.set} onDrop={(ids) => { const tasks = ids.flatMap((id) => byId.get(id) ?? []).filter((t) => !g.tasks.includes(t)); if (g.set && tasks.length) moving.mutate({ tasks, set: g.set, title: g.title }); }}>
+          <div className="group flex items-center gap-2 px-2 pt-1 text-[13px] text-muted-foreground">
+            <h2 className="truncate font-medium">{g.title}</h2>
+            <span className="text-muted-foreground/70">{g.tasks.length}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger aria-label={`Move the column ${g.title}`} className="-my-1 ml-auto flex size-7 items-center justify-center rounded-full outline-none transition-opacity hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:opacity-100 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100"><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem disabled={i === 0} onSelect={() => onOrder(move(keys, g.key, -1))}><ArrowLeft />Move left</DropdownMenuItem>
+                <DropdownMenuItem disabled={i === groups.length - 1} onSelect={() => onOrder(move(keys, g.key, 1))}><ArrowRight />Move right</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {g.tasks.map((t) => <DragCard key={t.id} t={t} moving={moving.isPending && moving.variables.tasks.includes(t)} />)}
+          {g.tasks.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted-foreground/70">Nothing here</div>}
+        </DropColumn>
+      ))}
+    </div>
   );
 }
