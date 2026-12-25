@@ -13,6 +13,7 @@ import { TaskPage } from "./pages/task";
 import { NotePage } from "./pages/notes";
 import { GuestApp } from "./pages/guest";
 import { TeamPage } from "./pages/team";
+import { fold } from "./inbox";
 import { NotificationsPage, useInbox } from "./pages/notifications";
 import { AgentsPage } from "./pages/agents";
 import { AutomationsPage } from "./pages/automations";
@@ -78,7 +79,7 @@ function SearchButton() {
 function useLayoutData() {
   const approvals = useQuery({ queryKey: ["approvals"], queryFn: () => api.tool<{ approvals: unknown[] }>("list_approvals") });
   const inbox = useInbox();
-  return { pending: approvals.data?.approvals.length ?? 0, unread: inbox.data?.unread ?? 0 };
+  return { pending: approvals.data?.approvals.length ?? 0, unread: fold(inbox.data?.notifications ?? []).filter((n) => !n.read).length };
 }
 
 function useLogout() {
