@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Search, SmilePlus, Sparkles } from "lucide-react";
+import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Paperclip, Search, SmilePlus, Sparkles } from "lucide-react";
 import { sources } from "../checklist";
 import { Blocks } from "../blocks";
 import { toast } from "sonner";
@@ -18,6 +18,9 @@ import { LiveTrail, Rows, agentAvatar } from "./activity-trail";
 import { summary } from "../activity";
 import { Trace } from "@/components/ui/trace";
 import { useAgentLine, useChatInView } from "../agent-activity";
+import { FilePicker, PendingFiles } from "./attachments";
+import { sendPending, usePendingFiles, type PendingFile } from "@/hooks/use-files";
+import { pastedFiles, withFiles } from "../files";
 import { cleanQuote, replyArgs, snippet, type ReplyDraft } from "../reply";
 import { Edited, EditMessage, LongPress, MessageContext, MessageMenu } from "./message-menu";
 import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, SelectionReply } from "./reply";
@@ -57,6 +60,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
     setReply({ id: c.id, author: c.author?.name, quote: quote ? cleanQuote(quote) : undefined, excerpt: snippet(c.body) });
     ref.current?.focus();
   }, []);
+  const { files, add: addFiles, remove: removeFiles, clear: clearFiles } = usePendingFiles();
   const endRef = useRef<HTMLDivElement>(null);
   const lastTyping = useRef(0);
   const typing = () => {
@@ -67,7 +71,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const dictation = useDictation((text) => { setComment(text); setCaret(text.length); typing(); });
   // Switching tasks drops the draft and dictation that belonged to the old one.
   const { cancel: cancelDictation } = dictation;
-  useEffect(() => () => { cancelDictation(); setComment(""); setCaret(0); setReply(null); setEditing(null); }, [id, cancelDictation]);
+  useEffect(() => () => { cancelDictation(); setComment(""); setCaret(0); setReply(null); setEditing(null); clearFiles(); }, [id, cancelDictation, clearFiles]);
   useEffect(() => { if (active && (focus || !drawer)) ref.current?.focus(); }, [focus, id, drawer, active]);
   // Mounted only while the panel is open; active while it shows this chat.
   useChatInView(id, active);
@@ -75,10 +79,16 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [count, id]);
+  // A picture has no height until it loads: whoever was reading the end stays there.
+  const keepAtEnd = (e: React.SyntheticEvent) => {
+    const el = scrollRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < (e.target as HTMLElement).clientHeight + 80) endRef.current?.scrollIntoView({ block: "end" });
+  };
   const send = useMutation({
     // A quick answer stands alone: it drops the reply that was open (`drop`) instead of answering it.
-    mutationFn: (v: { body: string; at?: number; reply?: ReplyDraft | null; drop?: ReplyDraft | null }) => api.tool("comment", { id, body: v.body, ...replyArgs(v.reply ?? null) }),
-    onSuccess: (_, v) => { if (v.at === edits.current) setComment(""); const sent = v.reply ?? v.drop; if (sent) setReply((r) => (r === sent ? null : r)); lastTyping.current = 0; qc.invalidateQueries({ queryKey: ["task"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
+    mutationFn: async (v: { body: string; at?: number; reply?: ReplyDraft | null; drop?: ReplyDraft | null; files?: PendingFile[] }) =>
+      api.tool("comment", { id, body: withFiles(v.body, await sendPending({ task: id }, v.files ?? [])), ...replyArgs(v.reply ?? null) }),
+    onSuccess: (_, v) => { removeFiles(v.files ?? []); qc.invalidateQueries({ queryKey: ["attachments"] }); if (v.at === edits.current) setComment(""); const sent = v.reply ?? v.drop; if (sent) setReply((r) => (r === sent ? null : r)); lastTyping.current = 0; qc.invalidateQueries({ queryKey: ["task"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
 
@@ -107,11 +117,12 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const typers = (q.data?.here ?? []).filter((h) => h.typing && h.member.kind !== "agent");
   // Nothing to write into until the task has loaded, and never into the trash.
   const locked = !t || !!t.deleted_at;
+  const sendable = (!!comment.trim() || files.length > 0) && !send.isPending;
 
   return (
     <ReplyContext.Provider value={locked ? null : startReply}>
     <MessageContext.Provider value={locked ? null : { task: { id, title: t.title }, me, open: menu, setOpen: setMenu, editing, setEditing: (m) => { setEditing(m); if (!m) ref.current?.focus(); } }}>
-      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6" aria-live="polite">
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6" aria-live="polite" onLoadCapture={keepAtEnd}>
         {q.error && <ErrorText error={q.error} />}
         {q.data && comments.length === 0 && (
           <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
@@ -142,9 +153,12 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
       {!locked && (
         <form
           className={cn("relative mx-3 mt-1 flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-1.5 pl-3 shadow-sm focus-within:ring-2 focus-within:ring-input", drawer ? "mb-[calc(0.75rem+env(safe-area-inset-bottom))]" : "mb-3")}
-          onSubmit={(e) => { e.preventDefault(); dictation.cancel(); if (comment.trim() && !send.isPending) send.mutate({ body: comment, at: edits.current, reply }); }}
+          onSubmit={(e) => { e.preventDefault(); dictation.cancel(); if (sendable) send.mutate({ body: comment, at: edits.current, reply, files }); }}
+          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(Array.from(e.dataTransfer.files)); } }}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
         >
           {reply && <ReplyChip draft={reply} onCancel={() => { setReply(null); ref.current?.focus(); }} />}
+          <PendingFiles files={files} sending={send.isPending} onRemove={(f) => removeFiles([f])} />
           <MentionMenu items={suggestions} active={picked} onPick={insertMention} onHover={setPick} />
           <textarea
             rows={1}
@@ -165,6 +179,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
               if (mentionQuery(e.target.value, at)?.start !== dismissed) setDismissed(null);
               typing();
             }}
+            onPaste={(e) => { const pasted = pastedFiles(e.clipboardData); if (pasted.length) { e.preventDefault(); addFiles(pasted); } }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={(e) => {
               if (suggestions.length) {
@@ -185,8 +200,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
           <button type="button" onClick={() => { dictation.cancel(); setDismissed(null); edit(insertAt(comment, ref.current?.selectionStart ?? caret)); }} aria-label="Mention a person, agent or task" title="Mention a person, agent or task" className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
             <AtSign className="size-[18px]" />
           </button>
+          <FilePicker label="Attach files" onPick={(fs) => { addFiles(fs); ref.current?.focus(); }}><Paperclip className="size-[18px]" /></FilePicker>
           {dictation.supported && <MicButton listening={dictation.listening} onToggle={() => dictation.toggle(comment)} wave={dictation} />}
-          <button disabled={!comment.trim() || send.isPending} aria-label="Send comment" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:bg-foreground/10 disabled:text-muted-foreground/70">
+          <button disabled={!sendable} aria-label="Send comment" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:bg-foreground/10 disabled:text-muted-foreground/70">
             <ArrowUp className="size-4" />
           </button>
         </form>
@@ -208,7 +224,7 @@ function Bubble({ c, mine, mentions, locked, answers, onAnswer }: { c: Comment; 
           {!mine && <div className="mb-0.5 text-xs text-muted-foreground"><Who m={c.author} by={c.on_behalf_of} /> · {ago(c.created_at)}<Edited c={c} /></div>}
           {!c.activity?.length && c.lookups?.length ? <LookedUp lookups={c.lookups} /> : null}
           <QuotedReply r={c.reply_to} />
-          {actions?.editing === c.id ? <EditMessage c={c} onDone={() => actions.setEditing(null)} /> : <Markdown text={c.body} mentions={mentions} />}
+          {actions?.editing === c.id ? <EditMessage c={c} onDone={() => actions.setEditing(null)} /> : <Markdown text={c.body} mentions={mentions} openImages />}
           <Blocks blocks={c.blocks} />
           <Reactions c={c} disabled={locked} />
           {mine && <div className="mt-0.5 text-right text-[11px] text-muted-foreground/70">{ago(c.created_at)}<Edited c={c} /></div>}
@@ -248,7 +264,7 @@ function AgentMessage({ c, mentions, locked, answers, onAnswer }: { c: Comment; 
         {!s && c.lookups?.length ? <LookedUp lookups={c.lookups} /> : null}
         <div>
           <QuotedReply r={c.reply_to} />
-          <Markdown text={c.body} mentions={mentions} />
+          <Markdown text={c.body} mentions={mentions} openImages />
         </div>
         <Blocks blocks={c.blocks} />
         {cited.length > 0 && (
@@ -298,7 +314,7 @@ export function ChatPreview({ task, comments, agent, typing, onOpen }: { task?: 
         {typing ? (
           <span className="animate-pulse text-muted-foreground">{typing}</span>
         ) : last ? (
-          <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium">{last.author?.name ?? "Someone"}:</span><span className="truncate text-foreground/70">{plain(last.body)}</span></span>
+          <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium">{last.author?.name ?? "Someone"}:</span><span className="truncate text-foreground/70">{snippet(last.body)}</span></span>
         ) : (
           <span className="text-muted-foreground/70">{agent ? `Message ${agent.name}…` : "Message… type @ to mention"}</span>
         )}
@@ -308,9 +324,6 @@ export function ChatPreview({ task, comments, agent, typing, onOpen }: { task?: 
     </button>
   );
 }
-
-// plain flattens a message to one line of text for the preview.
-const plain = (md: string) => md.replace(/[#*_`>[\]]|\(https?:[^)]*\)/g, "").replace(/\s+/g, " ").trim();
 
 const quickReactions = ["👍", "✅", "👀", "🎉", "❤️", "🙏", "😄", "🚀"];
 

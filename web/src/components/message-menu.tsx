@@ -29,6 +29,8 @@ export function LongPress({ id, children }: { id: string; children: ReactNode })
   if (!actions || actions.editing === id) return children;
   const start = (e: PointerEvent) => {
     cancel();
+    // A dialog opened from the message isn't the message.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if (e.pointerType !== "touch" || (e.target as Element).closest("a, button, summary, input, textarea")) return;
     hold.current = { timer: window.setTimeout(() => actions.setOpen(id), 500), x: e.clientX, y: e.clientY };
   };

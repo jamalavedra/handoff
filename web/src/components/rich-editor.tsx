@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor, type UseEditorOptions } from "@tiptap/react";
-import { Bold, Code, Heading2, Italic, Link2, List, ListChecks, ListOrdered, SquareCode, TextQuote, Unlink } from "lucide-react";
+import { Bold, Code, Heading2, ImagePlus, Italic, Link2, List, ListChecks, ListOrdered, SquareCode, TextQuote, Unlink } from "lucide-react";
 import { Selection, TextSelection } from "@tiptap/pm/state";
 import { Button } from "@/components/ui/button";
 import { cn } from "../lib";
-import { richExtensions, toMarkdown } from "../richtext";
+import { insertFile, richExtensions, toMarkdown, uploadsDone, type FileUpload } from "../richtext";
+import { acceptImages } from "../files";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = mac ? "⌘" : "Ctrl+";
@@ -16,7 +17,7 @@ export type Caret = { x: number; y: number } | "end";
 // anything changed. Switching windows doesn't count as leaving. It's loaded on demand by DocEditor.
 // Inline, it has no frame, toolbar or buttons: it reads like the text it edits (markdown shortcuts
 // and ⌘B/⌘I/⌘⇧K still format), for a task's text that flows straight into its todos.
-export default function RichEditor({ body, draft, changed, placeholder, caret, inline = false, breaks = false, label = "Note", onSave, onSaved, onLost, onClose }: {
+export default function RichEditor({ body, draft, changed, placeholder, caret, inline = false, breaks = false, label = "Note", upload, onSave, onSaved, onLost, onClose }: {
   body: string;
   draft?: string; // start from this unsaved text instead of the body
   changed: boolean; // someone else saved the body since editing began
@@ -25,6 +26,7 @@ export default function RichEditor({ body, draft, changed, placeholder, caret, i
   inline?: boolean;
   breaks?: boolean; // a single line break is a line break (see richExtensions)
   label?: string;
+  upload: FileUpload; // attaches a file pasted, dropped or picked here
   onSave: (body: string) => Promise<unknown>;
   onSaved: (body: string) => void;
   onLost: (draft: string) => void; // the save on leaving failed, with no editor left to keep the draft
@@ -44,7 +46,7 @@ export default function RichEditor({ body, draft, changed, placeholder, caret, i
   const [options] = useState((): UseEditorOptions => ({
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
-    extensions: richExtensions(placeholder, { breaks }),
+    extensions: richExtensions(placeholder, { breaks, upload }),
     content: draft ?? body,
     editorProps: {
       attributes: { class: cn("md outline-none", !inline && "min-h-24"), role: "textbox", "aria-multiline": "true", "aria-label": label },
@@ -66,6 +68,14 @@ export default function RichEditor({ body, draft, changed, placeholder, caret, i
 
   const save = async () => {
     if (done.current || saving) return;
+    // An image still uploading is part of the text.
+    const uploads = uploadsDone(editor);
+    if (uploads) {
+      setSaving(true);
+      await uploads;
+      setSaving(false);
+      if (done.current || editor.isDestroyed) return;
+    }
     const md = toMarkdown(editor);
     if (md === base.current) return close();
     setSaving(true);
@@ -175,7 +185,7 @@ export default function RichEditor({ body, draft, changed, placeholder, caret, i
   return (
     <div ref={wrap} onBlur={onBlur} className="-mx-2 rounded-lg px-2 pb-2 ring-1 ring-border focus-within:ring-foreground/25">
       <div role="toolbar" aria-label="Formatting" className="sticky top-0 z-10 -mx-2 mb-1 flex items-center gap-0.5 overflow-x-auto rounded-t-lg border-b border-border bg-background/95 px-1.5 py-1 backdrop-blur [scrollbar-width:none]">
-        {linkField || <Tools editor={editor} onLink={openLink} />}
+        {linkField || <Tools editor={editor} onLink={openLink} upload={upload} />}
       </div>
       {content}
       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
@@ -189,7 +199,8 @@ export default function RichEditor({ body, draft, changed, placeholder, caret, i
   );
 }
 
-function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+function Tools({ editor, onLink, upload }: { editor: Editor; onLink: () => void; upload: FileUpload }) {
+  const picker = useRef<HTMLInputElement>(null);
   const on = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -217,6 +228,11 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       <Tool label="Checklist ([] )" icon={ListChecks} active={on.tasks} onClick={() => run().toggleTaskList().run()} />
       <span className="mx-1 h-4 w-px shrink-0 bg-border" />
       <Tool label={`Link (${mod}⇧K)`} icon={Link2} active={on.link} onClick={onLink} />
+      <Tool label="Image" icon={ImagePlus} onClick={() => picker.current?.click()} />
+      <input
+        ref={picker} type="file" multiple hidden accept={acceptImages}
+        onChange={(e) => { Array.from(e.target.files ?? []).forEach((f) => insertFile(editor, upload, f, editor.state.selection.from)); e.target.value = ""; }}
+      />
       <Tool label={`Code (${mod}E)`} icon={Code} active={on.code} onClick={() => run().toggleCode().run()} />
       <Tool label="Code block (```)" icon={SquareCode} active={on.block} onClick={() => run().toggleCodeBlock().run()} />
       <Tool label="Quote (> )" icon={TextQuote} active={on.quote} onClick={() => run().toggleBlockquote().run()} />

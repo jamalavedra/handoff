@@ -19,8 +19,8 @@ export class ApiError extends Error {
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json", "X-Handoff": "1" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(body instanceof Blob ? {} : { "Content-Type": "application/json" }), "X-Handoff": "1" },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({}));
@@ -129,6 +129,9 @@ export type Lookup = { source: string; tool: string; query?: string; failed?: bo
 // ReplyRef is the message a comment replies to: the quoted part, or its start.
 export type ReplyRef = { id: string; author?: MemberRef; excerpt: string; quoted?: boolean; deleted?: boolean };
 export type Comment = { id: string; author: MemberRef; on_behalf_of?: MemberRef; body: string; created_at: string; edited_at?: string; reactions?: Reaction[]; lookups?: Lookup[]; activity?: ActivityStep[]; options?: string[]; blocks?: Block[]; reply_to?: ReplyRef };
+
+// Attachment is a file on a task or note; its bytes are at /api/files/{id}.
+export type Attachment = { id: string; name: string; content_type: string; size: number; created_by?: MemberRef; created_at: string };
 
 export type Me = {
   apex?: boolean;

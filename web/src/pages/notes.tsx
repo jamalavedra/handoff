@@ -5,6 +5,7 @@ import { Bot, ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Tras
 import { toast } from "sonner";
 import { ago, api, cn, type Event, type Note } from "../lib";
 import { Card, Empty, ErrorText } from "../components/app";
+import { Attachments } from "../components/attachments";
 import { DocEditor } from "../components/editor";
 import { copyForAgent, undoable } from "../components/feedback";
 import { Button } from "@/components/ui/button";
@@ -202,6 +203,7 @@ export function NotePage() {
       <div className="mb-10">
         <DocEditor key={n.id} id={n.id} body={n.body ?? ""} name={n.title} empty="Write the note…" disabled={locked} onSave={(body) => update.mutateAsync({ body })} />
       </div>
+      {!locked && <Attachments key={`files-${n.id}`} parent={{ note: n.id }} />}
 
       <Dialog open={activityOpen} onOpenChange={setActivityOpen}>
         <DialogContent className="max-h-[80dvh] overflow-y-auto rounded-2xl sm:max-w-lg">

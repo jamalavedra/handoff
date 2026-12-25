@@ -12,8 +12,10 @@ import Table from "@tiptap/extension-table";
 import TableRow from "@tiptap/extension-table-row";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
+import { fileUrl, isImage, pastedFiles, type AttachedFile } from "./files.ts";
 
 // The task body is stored as plain markdown (agents read and write it over the API); the editor is a
 // view on it. Everything here is about keeping load -> edit -> save lossless for what agents write:
@@ -124,9 +126,85 @@ const OwnImages = Image.extend({
   },
 });
 
+// FileUpload attaches a file and says what it became, or undefined if that failed.
+export type FileUpload = (file: File) => Promise<AttachedFile | undefined>;
+
+type Mark = { add?: { id: object; pos: number; name: string }; remove?: object };
+const placeholders = new PluginKey<DecorationSet>("uploads");
+
+// Files pasted into or dropped on the text are uploaded; images show where they landed, with a
+// placeholder there meanwhile that moves along with the text around it.
+const FileUploads = Extension.create<{ upload?: FileUpload }, { pending: Set<Promise<void>> }>({
+  name: "fileUploads",
+  addStorage: () => ({ pending: new Set() }),
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    const { upload } = this.options;
+    if (!upload) return [];
+    return [
+      new Plugin<DecorationSet>({
+        key: placeholders,
+        state: {
+          init: () => DecorationSet.empty,
+          apply(tr, set) {
+            const { add, remove } = (tr.getMeta(placeholders) ?? {}) as Mark;
+            let next = set.map(tr.mapping, tr.doc);
+            if (add) {
+              const el = document.createElement("span");
+              el.className = "upload-placeholder";
+              el.textContent = `Uploading ${add.name}…`;
+              next = next.add(tr.doc, [Decoration.widget(add.pos, el, { id: add.id })]);
+            }
+            return remove ? next.remove(next.find(undefined, undefined, (s) => s.id === remove)) : next;
+          },
+        },
+        props: {
+          decorations: (state) => placeholders.getState(state),
+          handlePaste(view, e) {
+            const files = pastedFiles(e.clipboardData);
+            files.forEach((f) => insertFile(editor, upload, f, view.state.selection.from));
+            return files.length > 0;
+          },
+          handleDrop(view, e, _slice, moved) {
+            const files = moved ? [] : Array.from(e.dataTransfer?.files ?? []);
+            const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? view.state.selection.from;
+            files.forEach((f) => insertFile(editor, upload, f, pos));
+            return files.length > 0;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+const pendingUploads = (editor: Editor) => (editor.storage as { fileUploads: { pending: Set<Promise<void>> } }).fileUploads.pending;
+
+// insertFile uploads a file and puts it at pos if it's an image; other files are only attached.
+export function insertFile(editor: Editor, upload: FileUpload, file: File, pos: number) {
+  const id = {};
+  const mark = (m: Mark) => editor.state.tr.setMeta(placeholders, m);
+  editor.view.dispatch(mark({ add: { id, pos, name: file.name } }));
+  const pending = pendingUploads(editor);
+  const done = upload(file).then((f) => {
+    if (editor.isDestroyed) return;
+    const at = placeholders.getState(editor.state)?.find(undefined, undefined, (s) => s.id === id)[0]?.from;
+    const tr = mark({ remove: id });
+    // Nowhere to put it if the text around it was deleted meanwhile.
+    if (f && isImage(f) && at !== undefined) tr.replaceRangeWith(at, at, editor.schema.nodes.image.create({ src: fileUrl(f.id), alt: f.name }));
+    editor.view.dispatch(tr);
+  }).finally(() => pending.delete(done));
+  pending.add(done);
+}
+
+// uploadsDone waits for the files on their way into the text; undefined when there are none.
+export function uploadsDone(editor: Editor): Promise<unknown> | undefined {
+  const pending = pendingUploads(editor);
+  return pending.size ? Promise.all(pending) : undefined;
+}
+
 // breaks: a single line break is a line break, read and written as one (a task's text is often
 // plain lines). Without it, markdown's own rule: lines in a paragraph run together.
-export function richExtensions(placeholder = "", { breaks = false }: { breaks?: boolean } = {}): Extensions {
+export function richExtensions(placeholder = "", { breaks = false, upload }: { breaks?: boolean; upload?: FileUpload } = {}): Extensions {
   return [
     StarterKit.configure({ text: false, hardBreak: false, bulletList: false }),
     PlainText,
@@ -134,6 +212,7 @@ export function richExtensions(placeholder = "", { breaks = false }: { breaks?: 
     Bullets,
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { rel: "noreferrer noopener", target: "_blank" } }),
     OwnImages.configure({ inline: true }),
+    FileUploads.configure({ upload }),
     Placeholder.configure({ placeholder }),
     Tasks,
     TaskItem.configure({ nested: true }),
