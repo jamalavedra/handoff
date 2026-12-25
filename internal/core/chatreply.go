@@ -178,13 +178,14 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		}
 		// The conversation up to and including the message that asked.
 		rows, err = tx.Query(ctx, `SELECT c.author_id::text, m.name, m.kind, c.body,
-				coalesce(rc.author_id::text, ''), coalesce(rm.name, ''), coalesce(c.quote, left(rc.body, 300), '')
+				coalesce(rc.author_id::text, ''), coalesce(rm.name, ''),
+				CASE WHEN rc.deleted_at IS NULL THEN coalesce(c.quote, left(rc.body, 300), '') ELSE $3 END
 			FROM comments c
 			JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
 			LEFT JOIN comments rc ON rc.id = c.reply_to
 			LEFT JOIN members rm ON rm.org_id = rc.org_id AND rm.id = rc.author_id
-			WHERE c.task_id = $1 AND ($2 = '' OR c.created_at <= (SELECT created_at FROM comments WHERE id::text = $2))
-			ORDER BY c.created_at DESC LIMIT 20`, task, comment)
+			WHERE c.task_id = $1 AND c.deleted_at IS NULL AND ($2 = '' OR c.created_at <= (SELECT created_at FROM comments WHERE id::text = $2))
+			ORDER BY c.created_at DESC LIMIT 20`, task, comment, messageDeleted)
 		if err != nil {
 			return err
 		}

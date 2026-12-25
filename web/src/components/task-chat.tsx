@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Search, SmilePlus, Sparkles } from "lucide-react";
 import { sources } from "../checklist";
@@ -19,6 +19,7 @@ import { summary } from "../activity";
 import { Trace } from "@/components/ui/trace";
 import { useAgentLine, useChatInView } from "../agent-activity";
 import { cleanQuote, replyArgs, snippet, type ReplyDraft } from "../reply";
+import { Edited, EditMessage, LongPress, MessageContext, MessageMenu } from "./message-menu";
 import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, SelectionReply } from "./reply";
 
 // A task's chat is its conversation with the team and its agents. It lives in the assistant panel
@@ -36,7 +37,10 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const qc = useQueryClient();
   const q = useQuery({ ...taskQuery(id), refetchInterval: 10000 });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
-  const meId = useMe().data?.member?.id;
+  const me = useMe().data?.member ?? undefined;
+  const meId = me?.id;
+  const [menu, setMenu] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   // Counts edits to the draft, so a send only clears it if nothing was typed since (even the same text).
   const edits = useRef(0);
@@ -63,7 +67,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const dictation = useDictation((text) => { setComment(text); setCaret(text.length); typing(); });
   // Switching tasks drops the draft and dictation that belonged to the old one.
   const { cancel: cancelDictation } = dictation;
-  useEffect(() => () => { cancelDictation(); setComment(""); setCaret(0); setReply(null); }, [id, cancelDictation]);
+  useEffect(() => () => { cancelDictation(); setComment(""); setCaret(0); setReply(null); setEditing(null); }, [id, cancelDictation]);
   useEffect(() => { if (active && (focus || !drawer)) ref.current?.focus(); }, [focus, id, drawer, active]);
   // Mounted only while the panel is open; active while it shows this chat.
   useChatInView(id, active);
@@ -106,6 +110,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
 
   return (
     <ReplyContext.Provider value={locked ? null : startReply}>
+    <MessageContext.Provider value={locked ? null : { task: { id, title: t.title }, me, open: menu, setOpen: setMenu, editing, setEditing: (m) => { setEditing(m); if (!m) ref.current?.focus(); } }}>
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6" aria-live="polite">
         {q.error && <ErrorText error={q.error} />}
         {q.data && comments.length === 0 && (
@@ -118,12 +123,14 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
         <section className="flex flex-col gap-3" aria-label="Comments">
           {comments.map((c, i) => (
             <ReplyTarget key={c.id} c={c}>
+              <LongPress id={c.id}>
               <Bubble
                 c={c} mine={c.author?.id === meId} mentions={memberNames} locked={locked}
                 // The agent's question, while the task waits on me: its answers are a tap away.
                 answers={i === comments.length - 1 && t?.waiting_on?.id === meId && !send.isPending ? c.options : undefined}
                 onAnswer={(a) => send.mutate({ body: a, drop: reply })}
               />
+              </LongPress>
             </ReplyTarget>
           ))}
         </section>
@@ -168,6 +175,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
               // Esc closes the @ menu first, then drops the reply.
               if (e.key === "Escape" && reply) { e.preventDefault(); e.stopPropagation(); setReply(null); return; }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
+              // ↑ in an empty composer edits the last thing I said.
+              const mine = e.key === "ArrowUp" && !comment ? comments.filter((c) => c.author?.id === meId).at(-1) : undefined;
+              if (mine) { e.preventDefault(); setEditing(mine.id); }
             }}
             aria-label="Comment"
             className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base outline-none [field-sizing:content] placeholder:text-muted-foreground/70 sm:text-sm"
@@ -181,25 +191,27 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
           </button>
         </form>
       )}
+    </MessageContext.Provider>
     </ReplyContext.Provider>
   );
 }
 
 // Bubble is one person's message; an agent's is an AgentMessage.
 function Bubble({ c, mine, mentions, locked, answers, onAnswer }: { c: Comment; mine: boolean; mentions: string[]; locked: boolean; answers?: string[]; onAnswer: (a: string) => void }) {
+  const actions = useContext(MessageContext);
   if (c.author?.kind === "agent") return <AgentMessage c={c} mentions={mentions} locked={locked} answers={answers} onAnswer={onAnswer} />;
   return (
     <div className={cn("flex gap-2.5", mine && "flex-row-reverse")}>
       {!mine && <Avatar m={c.author} className="mt-0.5" />}
       <div className="flex min-w-0 max-w-[88%] flex-col gap-1.5">
         <div className={cn("min-w-0 rounded-2xl px-3 py-2 text-[15px] sm:text-sm", mine ? "rounded-tr-md bg-accent" : "rounded-tl-md bg-card")}>
-          {!mine && <div className="mb-0.5 text-xs text-muted-foreground"><Who m={c.author} by={c.on_behalf_of} /> · {ago(c.created_at)}</div>}
+          {!mine && <div className="mb-0.5 text-xs text-muted-foreground"><Who m={c.author} by={c.on_behalf_of} /> · {ago(c.created_at)}<Edited c={c} /></div>}
           {!c.activity?.length && c.lookups?.length ? <LookedUp lookups={c.lookups} /> : null}
           <QuotedReply r={c.reply_to} />
-          <Markdown text={c.body} mentions={mentions} />
+          {actions?.editing === c.id ? <EditMessage c={c} onDone={() => actions.setEditing(null)} /> : <Markdown text={c.body} mentions={mentions} />}
           <Blocks blocks={c.blocks} />
           <Reactions c={c} disabled={locked} />
-          {mine && <div className="mt-0.5 text-right text-[11px] text-muted-foreground/70">{ago(c.created_at)}</div>}
+          {mine && <div className="mt-0.5 text-right text-[11px] text-muted-foreground/70">{ago(c.created_at)}<Edited c={c} /></div>}
         </div>
         <Answers answers={answers} onAnswer={onAnswer} />
       </div>
@@ -222,7 +234,7 @@ function AgentMessage({ c, mentions, locked, answers, onAnswer }: { c: Comment; 
         <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
           <span className="text-sm font-semibold text-foreground">{c.author?.name ?? "Agent"}</span>
           {c.on_behalf_of && <span>for {c.on_behalf_of.name}</span>}
-          <span>{ago(c.created_at)}</span>
+          <span>{ago(c.created_at)}<Edited c={c} /></span>
           {s && <>
             <span aria-hidden>·</span>
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-0.5 hover:text-foreground">
@@ -367,6 +379,7 @@ function Reactions({ c, disabled }: { c: Comment; disabled: boolean }) {
         </Popover>
       )}
       {!disabled && <ReplyAction c={c} />}
+      {!disabled && <MessageMenu c={c} />}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import type { Event } from "./lib";
 
 const verbs: Record<string, string> = {
-  created: "created", updated: "updated", claimed: "started working on", released: "released", closed: "closed", commented: "commented on",
+  created: "created", updated: "updated", claimed: "started working on", released: "released", closed: "closed", commented: "commented on", comment_edited: "edited a message on", comment_deleted: "deleted a message on",
   linked: "added a dependency to", unlinked: "removed a dependency from", trashed: "trashed", restored: "restored",
   approval_requested: "asked to delete", approval_approved: "approved deleting", approval_rejected: "rejected deleting",
   agent_added: "added an agent", agent_revoked: "revoked an agent", agent_permissions_changed: "changed an agent's permissions",

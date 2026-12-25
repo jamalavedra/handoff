@@ -10,7 +10,7 @@ import { agentOnIt, dueLabel, isoDate, repeatLabel } from "../quickadd";
 import { Avatar, ErrorText, TaskCheck } from "../components/app";
 import { Button } from "@/components/ui/button";
 import { EventLine, useInvalidate } from "./tasks";
-import { completedText, markLocal, remember, saveTask, undoable, undoableClose } from "../components/feedback";
+import { completedText, copyForAgent, markLocal, remember, saveTask, undoable, undoableClose } from "../components/feedback";
 import { changedText, inversePatch } from "../undo";
 import { toast } from "sonner";
 import { ChatPreview, names, taskQuery } from "../components/task-chat";
@@ -272,6 +272,7 @@ function TaskView({ id }: { id: string }) {
             <>
               <MenuItem icon={History} onClick={() => { setActivityOpen(true); done(); }}>Activity <span className="ml-auto text-xs text-muted-foreground/70 tabular-nums">{activity.length}</span></MenuItem>
               <MenuItem icon={Link2} onClick={() => { copyTaskLink(t.id); done(); }}>Copy link</MenuItem>
+              <MenuItem icon={Bot} onClick={() => { copyForAgent({ kind: "task", id: t.id, title: t.title }); done(); }}>Copy for agent</MenuItem>
               {!locked && (
                 <>
                   <div role="separator" className="my-1 h-px bg-border" />

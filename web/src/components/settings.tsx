@@ -98,14 +98,41 @@ export function ConfirmButton({ icon: Icon, label, title, description, confirmLa
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        size={size}
+        variant="outline"
+        onClick={() => setOpen(true)}
+        className={cn("text-foreground/70 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:hover:border-red-900 dark:hover:bg-red-950", className)}
+      >
+        {Icon && <Icon />}{label}
+      </Button>
+      <ConfirmDialog open={open} onOpenChange={setOpen} title={title} description={description} confirmLabel={confirmLabel ?? label} pendingLabel={pendingLabel} onConfirm={onConfirm} />
+    </>
+  );
+}
+
+// ConfirmDialog asks before something that can't be undone, and stays open while it runs or if it fails.
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, pendingLabel, onConfirm }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: React.ReactNode;
+  confirmLabel: string;
+  pendingLabel?: string;
+  onConfirm: () => Promise<unknown>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const change = (o: boolean) => { setError(null); onOpenChange(o); };
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
       await onConfirm();
-      setOpen(false);
+      onOpenChange(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -113,31 +140,20 @@ export function ConfirmButton({ icon: Icon, label, title, description, confirmLa
     }
   };
   return (
-    <>
-      <Button
-        type="button"
-        size={size}
-        variant="outline"
-        onClick={() => { setError(null); setOpen(true); }}
-        className={cn("text-foreground/70 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:hover:border-red-900 dark:hover:bg-red-950", className)}
-      >
-        {Icon && <Icon />}{label}
-      </Button>
-      <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
-        <DialogContent className="rounded-2xl sm:max-w-md" showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="button" variant="destructive" disabled={busy} onClick={run} autoFocus>
-              {busy ? pendingLabel ?? "Working…" : confirmLabel ?? label}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={(o) => !busy && change(o)}>
+      <DialogContent className="rounded-2xl sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => change(false)}>Cancel</Button>
+          <Button type="button" variant="destructive" disabled={busy} onClick={run} autoFocus>
+            {busy ? pendingLabel ?? "Working…" : confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
