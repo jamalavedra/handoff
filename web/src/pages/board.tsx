@@ -77,7 +77,7 @@ export function Board({ groups, onOrder }: { groups?: Group<Task>[]; onOrder: (k
   const byId = new Map(groups.flatMap((g) => g.tasks).map((t) => [t.id, t]));
   const keys = groups.map((g) => g.key);
   return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
+    <div data-wide className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
       {groups.map((g, i) => (
         <DropColumn key={g.key} label={g.title} disabled={!g.set} onDrop={(ids) => { const tasks = ids.flatMap((id) => byId.get(id) ?? []).filter((t) => !g.tasks.includes(t)); if (g.set && tasks.length) moving.mutate({ tasks, set: g.set, title: g.title }); }}>
           <div className="group flex items-center gap-2 px-2 pt-1 text-[13px] text-muted-foreground">

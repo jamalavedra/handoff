@@ -204,7 +204,7 @@ function Layout({ me }: { me: Me }) {
             <div className="flex min-w-0 flex-1 flex-col">
               {!onTask && <MobileTopBar me={me} unread={unread} />}
               <main className={cn("min-w-0 flex-1 px-4 md:px-8 md:pt-8 md:pb-6 lg:px-16", onTask ? "pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)]" : "pt-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-24")}>
-                <div className="mx-auto max-w-[800px]">
+                <div className="mx-auto max-w-[800px] has-data-wide:max-w-[1240px]">
                   <Outlet />
                 </div>
               </main>

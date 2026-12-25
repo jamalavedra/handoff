@@ -31,7 +31,7 @@ export function TableView({ groups, prefs, properties, project, onChange, onAddP
   const columns = shownProps(prefs, properties);
   const label = (k: string) => builtinLabel[k as Builtin] ?? properties.find((p) => p.id === k)?.name;
   return (
-    <div className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
+    <div data-wide className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="text-left text-[13px] text-muted-foreground">
