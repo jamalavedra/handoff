@@ -21,7 +21,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
   - **hands new tasks to the right agent**: each agent has a plain-language "Takes on" text ("Bug reports and anything in Engineering"), and a task nobody owns goes to the one that clearly covers it. A message with several jobs becomes a task for each;
   - **answers in task chats** when mentioned, and **works on tasks handed to it**, ticking todos with a one-line result. When it needs a decision it **hands the task back** to you with tappable answers, and picks it up again when you reply;
   - can have company: **personas** are agents with their own instructions, avatar and optional model, which answer when @mentioned and take on tasks the same way;
-  - **runs automations**: repeating tasks assigned to it, on schedule or with Run now.
+  - **runs automations**: repeating tasks assigned to it, on schedule or with Run now. Each keeps a **run history**: why it started, its steps, and where and why it stopped.
 - It reads the project's notes as context, and writes a note only when asked.
 - **Background jobs**, work nobody waits for, run on the server with retries, and can use a separate, cheaper **background model**. A **monthly token cap** pauses them once the workspace's model calls reach it (they resume next month, or when the cap is raised); triage, chat and the assistant keep working. Admin → Triage shows this month's usage.
 - **Its work is visible**: live steps while it works, a trace under each reply ("Looked up Web search · 3 steps"), 👀 → ✅ on the message it answered, and a notification when it's done.
@@ -39,7 +39,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 
 MCP endpoint: `https://acme.<domain>/mcp` (streamable HTTP). Add it as a custom connector in Claude or ChatGPT and sign in; headless agents send `Authorization: Bearer hnd_...`. Every tool is also `POST /api/tools/<name>` with a JSON body.
 
-`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity`
+`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
 
 Each workspace serves agent docs at `/llms.txt` and `/llms-full.txt`, with its real addresses and a tool reference generated from the live registry. The Agents page has a prompt to paste into any agent that connects it and gets it started.
 

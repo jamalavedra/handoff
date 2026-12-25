@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Plus, Repeat as RepeatIcon, Webhook, Zap } from "lucide-react";
+import { History, Pause, Play, Plus, Repeat as RepeatIcon, Webhook, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, cn, projectName, type Member, type MemberRef, type Project, type Task } from "../lib";
 import { isoDate, repeatLabel, scheduleLabel, type Repeat } from "../quickadd";
 import { Avatar, Card, DuePill, ErrorText, PageHeader } from "../components/app";
 import { TaskLink } from "../components/tasklink";
+import { AutomationRuns } from "../components/automation-runs";
 import { patchTask, undoable } from "../components/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +71,8 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
   const qc = useQueryClient();
   const invalidate = useInvalidate();
   const was = t.repeat!;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
   const pause = useMutation({
     mutationFn: () => api.tool("update_task", { id: t.id, repeat: "" }),
     onMutate: () => patchTask(qc, t.id, { repeat: undefined }),
@@ -111,8 +114,18 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
         <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={pause.isPending} onClick={() => pause.mutate()} aria-label={`Pause ${t.title}`} title="Stop repeating; the current task stays open">
           <Pause className="size-3.5" /><span className="hidden @lg:inline">Pause</span>
         </Button>
+        {t.assignee?.kind === "agent" && (
+          <Button size="sm" variant="ghost" className="text-muted-foreground" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} aria-label={`Runs of ${t.title}`}>
+            <History className="size-3.5" /><span className="hidden @lg:inline">Runs</span>
+          </Button>
+        )}
       </div>
     </div>
+    {open && (
+      <div id={panel} className="border-t border-border bg-muted/40 px-4 py-3">
+        <AutomationRuns task={t.id} />
+      </div>
+    )}
     </div>
   );
 }

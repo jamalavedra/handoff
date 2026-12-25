@@ -19,14 +19,21 @@ import (
 
 type replyJob struct{ org, id string }
 
+// agentRequest asks an agent Handoff runs to answer a comment (reply) or do a task (take_on).
+type agentRequest struct {
+	kind, task, agent string
+	comment           *string
+	author            *Member // the person it works for
+	trigger           string  // why a take-on starts: run_now, or assigned
+}
+
 // requestAgent stores a request for an agent Handoff runs (a reply to a comment, or taking a task on)
-// with the change that caused it, and wakes the worker once that change is committed. The agent works for
-// the author, a person.
-func (c *call) requestAgent(kind, taskID string, commentID *string, author *Member, agentID string) error {
+// with the change that caused it, and wakes the worker once that change is committed.
+func (c *call) requestAgent(r agentRequest) error {
 	var id string
 	// An agent has at most one take-on waiting per task (chat_replies_take_on): a second hand-over joins it.
-	err := c.tx.QueryRow(c.ctx, `INSERT INTO chat_replies (org_id, comment_id, task_id, author_id, kind, agent_id) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, commentID, taskID, author.ID, kind, agentID).Scan(&id)
+	err := c.tx.QueryRow(c.ctx, `INSERT INTO chat_replies (org_id, comment_id, task_id, author_id, kind, agent_id, trigger) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, r.comment, r.task, r.author.ID, r.kind, r.agent, r.trigger).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -97,7 +104,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		return
 	}
 	// Claim it: only one worker on any server answers a request.
-	var task, author, kind, comment, agentID string
+	var task, author, kind, comment, agentID, trigger string
 	var agent *string
 	var attempts int
 	err = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
@@ -110,7 +117,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			AND NOT EXISTS (SELECT 1 FROM chat_replies o WHERE o.task_id = chat_replies.task_id AND o.id <> chat_replies.id
 				AND o.state = 'pending' AND o.claim_until > now())
 			RETURNING task_id, author_id::text, kind, coalesce(comment_id::text, ''), attempts,
-				coalesce(agent_id, (SELECT agent_id FROM triage_settings))::text`, j.id).Scan(&task, &author, &kind, &comment, &attempts, &agent)
+				coalesce(agent_id, (SELECT agent_id FROM triage_settings))::text, trigger`, j.id).Scan(&task, &author, &kind, &comment, &attempts, &agent, &trigger)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return
@@ -123,6 +130,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		agentID = *agent
 	}
 	finish := func() {
+		// A run that got here without an ending never will have one.
+		s.endRun(ctx, j, task, stopModelError, "It couldn't finish", nil, "")
 		var next []string
 		_ = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE chat_replies SET state = 'done', claim_until = NULL WHERE id::text = $1`, j.id)
@@ -174,7 +183,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	} else if err != nil {
 		return
 	}
-	var title, body, project string
+	var title, body, project, repeat string
 	type line struct {
 		author, name, kind, body string
 		replyAuthor, replyName   string // the message it replies to, if any
@@ -187,8 +196,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			return err
 		}
 		var assignee string
-		if err := tx.QueryRow(ctx, `SELECT title, body, project_id::text, coalesce(assignee_id::text, '') FROM tasks WHERE id = $1 AND deleted_at IS NULL`, task).
-			Scan(&title, &body, &project, &assignee); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT title, body, project_id::text, coalesce(assignee_id::text, ''), repeat FROM tasks WHERE id = $1 AND deleted_at IS NULL`, task).
+			Scan(&title, &body, &project, &assignee, &repeat); err != nil {
 			return err
 		}
 		// A task handed over and then handed on to someone else isn't the agent's to do any more.
@@ -269,10 +278,14 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	// Taking a task on means claiming it, which also shows the agent working on it in every list. If it
 	// can't (someone else is on it, or it waits on another task), it says so instead of working anyway.
 	if kind == "take_on" {
+		if repeat != "" {
+			s.startRun(ctx, j, task, agentID, trigger)
+		}
 		if _, err := s.ClaimTask(ctx, typer, ClaimTaskIn{ID: task}); err != nil {
 			agent, perr := s.Principal(ctx, org, agentID, ViaAssistant)
 			if perr == nil {
 				agent.Owner, agent.within = person.Member, visible
+				s.endRun(ctx, j, task, stopClaimFailed, "It couldn't start: "+clip(err.Error(), 200), nil, "")
 				_, _ = s.Comment(ctx, agent, CommentIn{ID: task, Body: "I can't start on this yet: " + clip(err.Error(), 200) + ". Mention me here when it's free."})
 			}
 			finish()
@@ -309,7 +322,14 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	close(done)
 	reply := strings.TrimSpace(out.Reply)
 	finished := err == nil && out.Error == ""
+	stop, note := out.stop, ""
+	if finished && (stop == stopStepLimit || stop == stopCallLimit) {
+		note = limitNote(stop, out.Steps)
+		// Before the answer, so an answer that ends with a question still does.
+		reply = note + "\n\n" + reply
+	}
 	if !finished {
+		stop = stopModelError
 		msg := out.Error
 		if err != nil {
 			msg = err.Error()
@@ -351,10 +371,24 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 		if finished && out.asked == nil { // a question it handed back is announced as that, not as done
 			extra.done = person.Member
 		}
-		if _, err := s.Comment(ctx, agent, CommentIn{ID: task, Body: reply, extra: extra}); err != nil {
+		posted, err := s.Comment(ctx, agent, CommentIn{ID: task, Body: reply, extra: extra})
+		if err != nil {
 			slog.Error("chat reply: post", "request", j.id, "err", err)
 			return // the lease runs out and the sweep tries again; the turn resumes
 		}
+		if out.asked != nil {
+			stop = stopAskedPerson
+		}
+		if !finished {
+			note = reply
+		}
+		var replyID string
+		for _, cm := range posted.Comments {
+			if cm.Author.ID == agentID {
+				replyID = cm.ID // its newest is the one just posted
+			}
+		}
+		s.endRun(ctx, j, task, stop, note, out.Steps, replyID)
 		// The question is up: now the task waits on the person.
 		if out.asked != nil {
 			if err := s.handBack(ctx, agent, task, person.Member); err != nil {

@@ -811,7 +811,7 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET repeat_day = $2 WHERE id = $1`, id, day); err != nil {
+	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET repeat_day = $2, series_id = (SELECT coalesce(p.series_id, p.id) FROM tasks p WHERE p.id = $3) WHERE id = $1`, id, day, r.ID); err != nil {
 		return nil, err
 	}
 	n, err := c.getTask(id, false, false)
@@ -1135,7 +1135,7 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 			return nil, err
 		}
 		if hosted[newAssignee.ID] {
-			if err := c.requestAgent("take_on", r.ID, nil, person, newAssignee.ID); err != nil {
+			if err := c.requestAgent(agentRequest{kind: "take_on", task: r.ID, agent: newAssignee.ID, author: person, trigger: "assigned"}); err != nil {
 				return nil, err
 			}
 		}
@@ -1520,7 +1520,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		}
 		for _, id := range asked(hosted, mentioned, assignee, agentID) {
 			// Stored with the comment, so the request outlives a full queue or a restart.
-			if err := c.requestAgent("reply", taskID, &commentID, c.p.Member, id); err != nil {
+			if err := c.requestAgent(agentRequest{kind: "reply", task: taskID, agent: id, author: c.p.Member, comment: &commentID}); err != nil {
 				return err
 			}
 		}

@@ -149,5 +149,5 @@ func (c *call) startOn(r *taskRow, agent *Member) error {
 	if !hosted[agent.ID] || person == nil {
 		return nil
 	}
-	return c.requestAgent("take_on", r.ID, nil, person, agent.ID)
+	return c.requestAgent(agentRequest{kind: "take_on", task: r.ID, agent: agent.ID, author: person, trigger: "assigned"})
 }

@@ -124,6 +124,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "watch_task", Agent: true, ReadOnly: true, Description: "Show others you have a task open for the next 30 seconds, optionally typing a comment. Returns who else is there."}, s.WatchTask),
 		def(Tool{Name: "activity", Agent: true, ReadOnly: true, Description: "Recent changes across the workspace, newest first, optionally only one member's."}, s.Activity),
 
+		def(Tool{Name: "list_automation_runs", Agent: true, ReadOnly: true, Description: "The run history of an automation (a repeating task), newest first: why each run started, its steps, how it ended and why, and the tasks it created or changed."}, s.ListAutomationRuns),
+
 		def(Tool{Name: "create_project", Description: "Create a project."}, s.CreateProject),
 		def(Tool{Name: "update_project", Description: "Rename a project or change its description or emoji."}, s.UpdateProject),
 		def(Tool{Name: "create_agent", Description: "Add an agent you own."}, s.CreateAgent),

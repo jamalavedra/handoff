@@ -89,6 +89,8 @@ type AssistantChatOut struct {
 	Blocks []Block `json:"blocks,omitempty"`
 	// asked is set when the agent handed the task back with a question: the answers it offered.
 	asked []string
+	// stop is why the turn ended (see runs.go), once it has.
+	stop string
 }
 
 // assistantTurn is what the server remembers about one turn while it runs and for a while after,
@@ -108,6 +110,7 @@ type assistantTurn struct {
 	reply    string
 	asked    []string // set when it asked the person (ask_person): the answers it offered
 	blocks   []Block
+	stop     string
 }
 
 type turnState struct {
@@ -122,6 +125,7 @@ type turnState struct {
 	Reply    string            `json:"reply,omitempty"`
 	Asked    []string          `json:"asked,omitempty"`
 	Blocks   []Block           `json:"blocks,omitempty"`
+	Stop     string            `json:"stop,omitempty"`
 }
 
 // takeTurn claims a turn for one request: a new one, or an earlier attempt to resume.
@@ -153,7 +157,7 @@ func (s *Service) takeTurn(ctx context.Context, org, member, id string) (*assist
 		st.Done = map[string]string{}
 	}
 	return &assistantTurn{org: org, member: member, id: id, lease: lease, msgs: st.Msgs, steps: st.Steps, rounds: st.Rounds, calls: st.Calls,
-		changed: st.Changed, done: st.Done, found: st.Found, finished: st.Finished, reply: st.Reply, asked: st.Asked, blocks: st.Blocks}, nil
+		changed: st.Changed, done: st.Done, found: st.Found, finished: st.Finished, reply: st.Reply, asked: st.Asked, blocks: st.Blocks, stop: st.Stop}, nil
 }
 
 // completeCalls drops a last round of tool calls that didn't get all its results (the server stopped
@@ -173,7 +177,7 @@ func completeCalls(msgs []map[string]any) []map[string]any {
 // saveTurn stores the turn's progress; running keeps it claimed for another lease.
 func (s *Service) saveTurn(ctx context.Context, t *assistantTurn, running bool) {
 	b, err := json.Marshal(turnState{Msgs: t.msgs, Steps: t.steps, Rounds: t.rounds, Calls: t.calls, Changed: t.changed,
-		Done: t.done, Found: t.found, Finished: t.finished, Reply: t.reply, Asked: t.asked, Blocks: t.blocks})
+		Done: t.done, Found: t.found, Finished: t.finished, Reply: t.reply, Asked: t.asked, Blocks: t.blocks, Stop: t.stop})
 	if err == nil {
 		lease := 0.0
 		if running {
@@ -265,7 +269,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 	}
 	defer s.saveTurn(ctx, t, false)
 	if t.finished {
-		return AssistantChatOut{Reply: t.reply, Steps: slices.Clone(t.steps), Agent: out.Agent, Changed: t.changed, asked: t.asked, Blocks: slices.Clone(t.blocks)}, nil
+		return AssistantChatOut{Reply: t.reply, Steps: slices.Clone(t.steps), Agent: out.Agent, Changed: t.changed, asked: t.asked, Blocks: slices.Clone(t.blocks), stop: t.stop}, nil
 	}
 	out.Steps, out.Changed, out.Blocks = append(out.Steps, t.steps...), t.changed, slices.Clone(t.blocks)
 	a := &assistantRun{s: s, p: p, agent: agent, instructions: instructions, out: &out, turn: t, turnID: turnID, sessions: extSessions{}}
@@ -342,6 +346,17 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 					out.Reply = strings.Join(did, ". ") + "."
 				}
 			}
+			switch {
+			case out.asked != nil:
+				out.stop = stopAskedPerson
+			case t.calls >= assistantMaxCalls:
+				out.stop = stopCallLimit
+			case !withTools:
+				out.stop = stopStepLimit
+			default:
+				out.stop = stopDone
+			}
+			t.stop = out.stop
 			t.finished, t.reply, t.asked, t.blocks = true, out.Reply, out.asked, slices.Clone(out.Blocks)
 			return out, nil
 		}
