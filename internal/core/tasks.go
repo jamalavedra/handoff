@@ -368,7 +368,7 @@ func (c *call) assigneeFilter(s string, n int) (string, []any, error) {
 }
 
 type SearchTasksIn struct {
-	Query       string   `json:"query,omitempty" jsonschema:"text to find in title or body, or a task id"`
+	Query       string   `json:"query,omitempty" jsonschema:"text to find in title or body (typos and initials are fine), or a task id or its last part"`
 	Project     string   `json:"project,omitempty"`
 	Status      []string `json:"status,omitempty" jsonschema:"filter by status (open, in_progress, done, archived); default excludes done and archived"`
 	Assignee    string   `json:"assignee,omitempty" jsonschema:"'me', 'unassigned', a name, email or id"`
@@ -380,7 +380,7 @@ type SearchTasksIn struct {
 	IncludeBody bool     `json:"include_body,omitempty" jsonschema:"return each task's full body"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"default 50, max 500"`
 	Offset      int      `json:"offset,omitempty"`
-	Sort        string   `json:"sort,omitempty" jsonschema:"empty sorts by priority then due date; recent puts the most recently closed or changed first"`
+	Sort        string   `json:"sort,omitempty" jsonschema:"empty sorts by best match with a query, else by priority then due date; recent puts the most recently closed or changed first"`
 }
 
 func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksIn) (TasksOut, error) {
@@ -397,8 +397,11 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		} else {
 			where += " AND t.deleted_at IS NULL"
 		}
+		var rank string
 		if q := strings.TrimSpace(in.Query); q != "" {
-			add(" AND (t.id = $%[1]d OR t.title ILIKE '%%' || $%[1]d || '%%' OR t.body ILIKE '%%' || $%[1]d || '%%')", q)
+			var match string
+			match, rank = matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "t.id", "t.title", "t.body")
+			where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
 		}
 		if in.Project != "" {
 			pr, err := c.resolveProject(in.Project)
@@ -438,6 +441,9 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		where += w
 		args = append(args, a...)
 		order := "t.status IN ('done', 'cancelled'), t.priority, t.due_at NULLS LAST, t.created_at"
+		if rank != "" {
+			order = rank + " + " + fmt.Sprintf(seenBoost, "task", "t") + " DESC, " + order
+		}
 		switch in.Sort {
 		case "":
 		case "recent":
@@ -525,7 +531,7 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		// The assistant reads for someone else: the agent's own seen marks, alerts and presence stay as they are.
 		quiet := p.Via == ViaAssistant
 		if !quiet {
-			if err := c.markSeen(r.ID); err != nil {
+			if err := c.markSeen("task", r.ID); err != nil {
 				return err
 			}
 		}

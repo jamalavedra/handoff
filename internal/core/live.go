@@ -20,9 +20,12 @@ const (
 	typingFor = "6 seconds"
 )
 
-func (c *call) markSeen(taskID string) error {
-	_, err := c.tx.Exec(c.ctx, `INSERT INTO task_seen (org_id, member_id, task_id) VALUES ($1, $2, $3)
-		ON CONFLICT (org_id, member_id, task_id) DO UPDATE SET seen_at = now()`, c.p.Org.ID, c.p.Member.ID, taskID)
+// markSeen records that the caller has a task or note (kind) open. An open page keeps calling it, so a
+// new visit starts only after a minute without one.
+func (c *call) markSeen(kind, id string) error {
+	_, err := c.tx.Exec(c.ctx, fmt.Sprintf(`INSERT INTO %[1]s_seen AS s (org_id, member_id, %[1]s_id) VALUES ($1, $2, $3)
+		ON CONFLICT (org_id, member_id, %[1]s_id) DO UPDATE SET seen_at = now(),
+			opens = s.opens + (s.seen_at < now() - interval '1 minute')::int`, kind), c.p.Org.ID, c.p.Member.ID, id)
 	return err
 }
 

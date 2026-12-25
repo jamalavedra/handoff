@@ -7,7 +7,7 @@ import { Avatar, StatusCircle } from "./app";
 export type Item = MentionItem<Member, Task>;
 
 // useMentionItems is what the @ menu offers for the query being typed (null when it's closed):
-// matching members, then open tasks from search_tasks, most recently changed first.
+// matching members, then open tasks from search_tasks: best match first, or most recently changed before typing.
 export function useMentionItems(query: string | null, members: Member[], exclude?: string): Item[] {
   const q = query?.trim() ?? "";
   const [debounced, setDebounced] = useState(q);
@@ -17,7 +17,7 @@ export function useMentionItems(query: string | null, members: Member[], exclude
   }, [q]);
   const tasks = useQuery({
     queryKey: ["tasks", "mention", debounced],
-    queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { query: debounced, sort: "recent", limit: 6 }),
+    queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { query: debounced, sort: debounced ? "" : "recent", limit: 6 }),
     enabled: query !== null,
     staleTime: 30_000,
   });

@@ -14,6 +14,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
 - **Projects** are company-wide or private, with a list and a board. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
 - **Chat** on every task, with @mentions, quote-replies, reactions and voice input.
+- **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
 
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:
@@ -70,7 +71,7 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 
 | Variable | |
 |---|---|
-| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. |
+| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. |
 | `HANDOFF_BASE_URL` | Public URL, e.g. `https://tasks.example.com`. Workspaces are `https://<slug>.tasks.example.com`. |
 | `HANDOFF_SECRET` | 32+ random characters, the same on every server and kept across restarts; the server won't start without it outside dev mode. |
 | `HANDOFF_SINGLE_ORG`, `HANDOFF_SINGLE_ORG_NAME`, `HANDOFF_ADMIN_EMAIL` | Self-host one workspace directly on `HANDOFF_BASE_URL`. |
