@@ -100,6 +100,7 @@ type Member struct {
 	ClientID    string
 	Permissions Permissions
 	CreatedAt   time.Time
+	TakesOn     string // what an agent takes on, in plain words (see routing.go)
 }
 
 func (m *Member) IsAgent() bool { return m.Kind == "agent" }
@@ -114,6 +115,9 @@ type Principal struct {
 	Via string
 	// within, when set, further limits the projects this principal sees (the assistant: the person's own).
 	within map[string]bool
+	// personal marks the agent working in a person's own assistant, not on a task everyone sees: the
+	// tasks it makes for them are routed like ones they add themselves.
+	personal bool
 }
 
 // ViaAssistant marks calls the in-app assistant makes as the triage agent. Its reads leave no trace.
@@ -222,12 +226,12 @@ func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error)
 	return err
 }
 
-const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at`
+const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on`
 
 func scanMember(row pgx.Row) (*Member, error) {
 	m := &Member{}
 	var perms []byte
-	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt); err != nil {
+	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn); err != nil {
 		return nil, err
 	}
 	if len(perms) > 0 {
@@ -269,17 +273,9 @@ func (c *call) loadProjects() error {
 	if c.p.Owner != nil {
 		human = c.p.Owner
 	}
-	admin := human.Role == "admin"
 	for _, pr := range ps {
 		c.projects[pr.ID] = pr
-		if pr.ArchivedAt != nil {
-			continue
-		}
-		ok := pr.Visibility == "company" || admin || slices.Contains(pr.memberIDs, human.ID) || pr.createdBy == human.ID
-		if ok && c.p.Member.IsAgent() {
-			perm := c.p.Member.Permissions.Projects
-			ok = slices.Contains(perm, "*") || slices.Contains(perm, pr.ID)
-		}
+		ok := seesProject(pr, human, c.p.Member)
 		if ok && c.p.within != nil {
 			ok = c.p.within[pr.ID]
 		}
@@ -291,6 +287,20 @@ func (c *call) loadProjects() error {
 		c.visible = []string{}
 	}
 	return nil
+}
+
+// seesProject reports whether m can see a live project: human is m, or the person m (an agent) acts for,
+// whose view the agent's own permissions narrow.
+func seesProject(pr *Project, human, m *Member) bool {
+	if pr == nil || pr.ArchivedAt != nil {
+		return false
+	}
+	ok := pr.Visibility == "company" || human.Role == "admin" || slices.Contains(pr.memberIDs, human.ID) || pr.createdBy == human.ID
+	if m.IsAgent() {
+		perm := m.Permissions.Projects
+		ok = ok && (slices.Contains(perm, "*") || slices.Contains(perm, pr.ID))
+	}
+	return ok
 }
 
 func (c *call) canSeeProject(id string) bool { return slices.Contains(c.visible, id) }

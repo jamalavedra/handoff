@@ -106,6 +106,8 @@ export type Member = {
   status: string;
   owner?: MemberRef;
   permissions?: Permissions;
+  // What an agent takes on, in plain words: new tasks that fit are handed to it.
+  takes_on?: string;
   created_at: string;
   webhook?: Webhook;
 };

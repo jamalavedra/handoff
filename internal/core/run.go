@@ -61,7 +61,7 @@ func (s *Service) RunAutomation(ctx context.Context, p *Principal, in TaskIDIn) 
 			if pending {
 				return errf(ErrConflict, "%s is already working on this", agent.Name)
 			}
-			if err := c.requestAgent("take_on", r.ID, nil); err != nil {
+			if err := c.requestAgent("take_on", r.ID, nil, p.Member); err != nil {
 				return err
 			}
 			out.Via, out.Message = "agent", agent.Name+" is on it"

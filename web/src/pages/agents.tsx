@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Bot, Check, KeyRound, Plus, Send, RotateCw, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
 import { ago, api, cn, type Member, type Permissions, type Project, type Task, type Webhook } from "../lib";
@@ -7,6 +7,7 @@ import { Badge, Card, Empty, ErrorText } from "../components/app";
 import { ConfirmButton, CopyField, IconTile, SettingsSection, StatusDot, Toggle } from "../components/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "../main";
 import { SettingsHeader } from "./settings";
 import { useInvalidate } from "./tasks";
@@ -133,6 +134,7 @@ function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
             onConfirm={disconnect} />
         )}
       </div>
+      <TakesOn a={a} mine={mine} />
       {mine ? (
         <div className="grid gap-x-8 gap-y-6 border-t border-border p-4 md:grid-cols-3">
           <div>
@@ -176,6 +178,30 @@ function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
       {mine && <WebhookSection a={a} />}
       <div className="px-4 pb-3 empty:hidden"><ErrorText error={save.error || mkKey.error} /></div>
     </Card>
+  );
+}
+
+// TakesOn is the agent's routing rule: new tasks nobody owns go to the agent whose text clearly covers them.
+function TakesOn({ a, mine }: { a: Member; mine: boolean }) {
+  const invalidate = useInvalidate();
+  const saved = a.takes_on ?? "";
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const save = useMutation({
+    mutationFn: () => api.tool("update_agent", { id: a.id, takes_on: text }),
+    onSuccess: () => { toast(text.trim() ? `${a.name} takes on: ${text.trim()}` : `${a.name} no longer takes on new tasks`); invalidate(); },
+  });
+  if (!mine) return saved ? <p className="border-t border-border p-4 text-sm"><span className="font-medium">Takes on:</span> {saved}</p> : null;
+  return (
+    <form className="border-t border-border p-4 text-sm" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label htmlFor={`takes-on-${a.id}`} className="font-medium">Takes on</label>
+      <p id={`takes-on-hint-${a.id}`} className="mb-2 max-w-2xl text-[13px] text-muted-foreground">New tasks nobody was picked for go to {a.name} when they clearly fit. Leave it empty and none do.</p>
+      <div className="flex max-w-2xl flex-col gap-2 sm:flex-row sm:items-start">
+        <Textarea id={`takes-on-${a.id}`} aria-describedby={`takes-on-hint-${a.id}`} rows={2} maxLength={500} placeholder="Bug reports and anything in Engineering" value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" variant="secondary" disabled={save.isPending || text.trim() === saved}>{save.isPending ? "Saving…" : "Save"}</Button>
+      </div>
+      <ErrorText error={save.error} />
+    </form>
   );
 }
 

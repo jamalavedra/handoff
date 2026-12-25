@@ -20,12 +20,13 @@ import (
 type replyJob struct{ org, id string }
 
 // requestAgent stores a request for the workspace's agent (a reply to a comment, or taking a task on)
-// with the change that caused it, and wakes the worker once that change is committed.
-func (c *call) requestAgent(kind, taskID string, commentID *string) error {
+// with the change that caused it, and wakes the worker once that change is committed. The agent works for
+// the author, a person.
+func (c *call) requestAgent(kind, taskID string, commentID *string, author *Member) error {
 	var id string
 	// A task has at most one take-on waiting (chat_replies_take_on): a second hand-over joins it.
 	err := c.tx.QueryRow(c.ctx, `INSERT INTO chat_replies (org_id, comment_id, task_id, author_id, kind) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, commentID, taskID, c.p.Member.ID, kind).Scan(&id)
+		ON CONFLICT DO NOTHING RETURNING id::text`, c.p.Org.ID, commentID, taskID, author.ID, kind).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

@@ -248,7 +248,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 	// The agent acts for this person: its changes are recorded on their behalf, and it sees only the
 	// projects the person can see, narrowed further by its own permissions. Visibility follows Owner,
 	// and within pins it to the person's own list as well, whoever owns the agent.
-	agent.Owner = p.Member
+	agent.Owner, agent.personal = p.Member, !in.shared
 	if agent.within, err = s.VisibleProjects(ctx, p); err != nil {
 		return out, err
 	}
@@ -421,6 +421,7 @@ const assistantPrompt = `You are %s, the assistant inside Handoff, %s's shared t
 
 You can look things up and make changes with the tools. Every change is made by you, recorded as done for %s, and visible to the team, so:
 - Do what the person asks; don't do extra things they didn't ask for. If a request is ambiguous or would change many tasks, ask first.
+- When a message holds several separate jobs (a ramble, dictated notes), create one task for each in a single create_tasks call, every one with its own dates and details. Leave out the assignee unless they said who should do it: a task without one can then be handed to the agent that takes on that kind of work.
 - Before changing or closing a task, find it with search_tasks or get_task so you use its real id. Never guess ids.
 - When the person asks to undo or revert something you changed ("undo that"), get_task lists your_changes on the task, newest first: revert_change the one they mean (usually the newest) instead of making the inverse change by hand.
 - For overdue work use search_tasks with overdue=true. When a search says has_more, page on with offset before you say you have everything.

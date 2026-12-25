@@ -243,6 +243,7 @@ type ContextOut struct {
 	OwnerTasks   []TaskOut    `json:"owner_tasks,omitempty" jsonschema:"for agents: open tasks assigned to the human you act for"`
 	ClaimedByMe  []TaskOut    `json:"claimed_by_me"`
 	Ready        []TaskOut    `json:"ready"`
+	Agents       []AgentRule  `json:"agents" jsonschema:"other agents and what they take on, so you can assign them work that fits"`
 	InboxUnread  int          `json:"inbox_unread" jsonschema:"unread @mentions, assignments and approval requests; read them with inbox"`
 	Guidelines   string       `json:"guidelines"`
 }
@@ -259,6 +260,7 @@ const Guidelines = `Handoff is the shared task list for this company's people an
 - Mention someone with @Name in a comment. Check inbox for mentions, assignments and approval requests, and mark_read once handled.
 - update_task appends to the body by default. Replacing the whole body needs confirm=true; only do it when the user asked.
 - trash moves a task to a 30-day trash (restore brings it back). Some agents need a human to approve deletes.
+- When a task fits what another agent takes on (get_context lists agents), hand it over by assigning it to them with update_task.
 - Every change you make is recorded under your agent name, on behalf of the person you act for.`
 
 func (s *Service) GetContext(ctx context.Context, p *Principal, _ struct{}) (ContextOut, error) {
@@ -267,6 +269,7 @@ func (s *Service) GetContext(ctx context.Context, p *Principal, _ struct{}) (Con
 		out.You = c.memberOut(p.Member)
 		out.Org = *p.Org
 		out.Guidelines = Guidelines
+		out.Agents = rulesOf(slices.DeleteFunc(c.takers(), func(m *Member) bool { return m.ID == p.Member.ID }))
 		var err error
 		if out.InboxUnread, err = c.unreadCount(); err != nil {
 			return err
@@ -617,18 +620,20 @@ func (s *Service) CreateTasks(ctx context.Context, p *Principal, in CreateTasksI
 			return err
 		}
 		c.mine = !p.Member.IsAgent() && p.Via == "web"
-		// Tasks people create go to the triage agent; agents' own tasks are taken as written.
-		if !p.Member.IsAgent() {
-			on, err := c.triageEnabled()
-			if err != nil {
+		// Tasks people create go to the triage agent; agents' own tasks are taken as written. So are the ones
+		// a person's assistant makes for them, unless nobody was named and there are rules to route them by.
+		var triage bool
+		if !p.Member.IsAgent() || (p.personal && len(c.takers()) > 0) {
+			var err error
+			if triage, err = c.triageEnabled(); err != nil {
 				return err
 			}
-			c.triage = on
 		}
 		ids := make([]string, len(in.Tasks))
 		byExt := map[string]string{}
 		fresh := make([]bool, len(in.Tasks))
 		for i, nt := range in.Tasks {
+			c.triage = triage && (!p.Member.IsAgent() || nt.Assignee == "")
 			id, created, err := c.createOne(nt)
 			if err != nil {
 				return fmt.Errorf("task %d (%q): %w", i+1, nt.Title, err)
@@ -1131,7 +1136,7 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 			return nil, err
 		}
 		if agentID == newAssignee.ID {
-			if err := c.requestAgent("take_on", r.ID, nil); err != nil {
+			if err := c.requestAgent("take_on", r.ID, nil, c.p.Member); err != nil {
 				return nil, err
 			}
 		}
@@ -1511,7 +1516,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		}
 		if a := c.members[agentID]; a != nil && (slices.Contains(mentioned, a) || assignee == agentID || resume) {
 			// Stored with the comment, so the request outlives a full queue or a restart.
-			if err := c.requestAgent("reply", taskID, &commentID); err != nil {
+			if err := c.requestAgent("reply", taskID, &commentID, c.p.Member); err != nil {
 				return err
 			}
 		}

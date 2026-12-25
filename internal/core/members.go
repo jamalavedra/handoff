@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -23,6 +24,7 @@ type MemberOut struct {
 	Status      string       `json:"status"`
 	Owner       *MemberRef   `json:"owner,omitempty"`
 	Permissions *Permissions `json:"permissions,omitempty"`
+	TakesOn     string       `json:"takes_on,omitempty" jsonschema:"what this agent takes on, in plain words: new tasks that fit are handed to it"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
 	CreatedAt   string       `json:"created_at"`
 }
@@ -33,6 +35,7 @@ func (c *call) memberOut(m *Member) MemberOut {
 		o.Owner = c.ref(m.OwnerID)
 		perms := m.Permissions
 		o.Permissions = &perms
+		o.TakesOn = m.TakesOn
 	}
 	return o
 }
@@ -223,6 +226,7 @@ type UpdateAgentIn struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name,omitempty"`
 	Permissions *Permissions `json:"permissions,omitempty"`
+	TakesOn     *string      `json:"takes_on,omitempty" jsonschema:"what it takes on, in plain words, e.g. 'Bug reports and anything in Engineering' (at most 500 characters): triage hands it new tasks that fit; empty for none"`
 	Revoke      bool         `json:"revoke,omitempty"`
 }
 
@@ -259,6 +263,18 @@ func (s *Service) UpdateAgent(ctx context.Context, p *Principal, in UpdateAgentI
 				return err
 			}
 			if err := c.event("", "agent_permissions_changed", map[string]any{"agent_id": m.ID, "permissions": pp}); err != nil {
+				return err
+			}
+		}
+		if in.TakesOn != nil {
+			rule := oneLine(*in.TakesOn)
+			if utf8.RuneCountInString(rule) > maxTakesOn {
+				return errf(ErrInvalid, "what an agent takes on can be at most %d characters", maxTakesOn)
+			}
+			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET takes_on = $2 WHERE id = $1`, m.ID, rule); err != nil {
+				return err
+			}
+			if err := c.event("", "agent_takes_on_changed", map[string]any{"agent_id": m.ID, "name": m.Name, "takes_on": rule}); err != nil {
 				return err
 			}
 		}

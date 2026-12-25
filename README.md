@@ -18,6 +18,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:
   - **triages** every new task: tidies the title, fills in what the text implies (due date, project, labels), splits multi-step work into todos, and does what research it can;
+  - **hands new tasks to the right agent**: each agent has a plain-language "Takes on" text ("Bug reports and anything in Engineering"), and a task nobody owns goes to the one that clearly covers it. A message with several jobs becomes a task for each;
   - **answers in task chats** when mentioned, and **works on tasks handed to it**, ticking todos with a one-line result. When it needs a decision it **hands the task back** to you with tappable answers, and picks it up again when you reply;
   - **runs automations**: repeating tasks assigned to it, on schedule or with Run now.
 - It reads the project's notes as context, and writes a note only when asked.
