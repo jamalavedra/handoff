@@ -35,7 +35,7 @@ export const api = {
   tool: <T>(name: string, input: unknown = {}) => req<T>("POST", `/api/tools/${name}`, input),
 };
 
-export type MemberRef = { id: string; name: string; kind: "human" | "agent" };
+export type MemberRef = { id: string; name: string; kind: "human" | "agent"; emoji?: string };
 
 export type Task = {
   id: string;
@@ -70,6 +70,11 @@ export type Task = {
   // The start of the newest comment an agent left: its one-line status.
   agent_note?: string;
   repeat?: "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "yearly";
+  // For a repeating task: when it starts on its due date (HH:MM, in timezone), and whether it waits to be turned on.
+  run_at?: string;
+  timezone?: string;
+  paused?: boolean;
+  external_id?: string;
   // Its steps, in order (only from get_task), and how far along they are (in lists too).
   todos?: Todo[];
   todo_progress?: TodoProgress;
@@ -111,14 +116,20 @@ export type Member = {
   id: string;
   kind: "human" | "agent";
   name: string;
+  emoji?: string;
   email?: string;
   role: string;
   status: string;
   owner?: MemberRef;
   permissions?: Permissions;
+  // What an agent takes on, in plain words: new tasks that fit are handed to it.
+  takes_on?: string;
   created_at: string;
   webhook?: Webhook;
 };
+
+// A persona is an agent with its own instructions, which Handoff runs itself.
+export type Persona = { agent: MemberRef; instructions: string; model?: string; updated_at: string };
 
 export type Event = {
   id: number;
@@ -148,7 +159,7 @@ export type Me = {
   base_host?: string;
   signup?: boolean;
   org?: { id?: string; name: string; slug: string; custom_domain?: string; allowed_email_domain?: string };
-  member: { id: string; name: string; email: string; role: string } | null;
+  member: { id: string; name: string; email: string; role: string; timezone?: string } | null;
   mcp_url?: string;
   base_url?: string;
   google?: boolean;

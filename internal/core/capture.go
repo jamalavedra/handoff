@@ -149,10 +149,10 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 		}
 		// The comments it hasn't read yet, oldest forty: the rest still count as unread, so the
 		// next trigger picks up where this run stopped.
-		rows, err := c.tx.Query(ctx, `SELECT c.author_id::text, c.author_id::text = $2, m.name, c.body, c.created_at FROM comments c
+		rows, err := c.tx.Query(ctx, `SELECT c.author_id::text, c.author_id IN (SELECT h.agent_id FROM `+hostedAgents+` h), m.name, c.body, c.created_at FROM comments c
 			JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
-			WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce($3, '-infinity'::timestamptz)
-			ORDER BY c.created_at ASC LIMIT 40`, j.Task, st.AgentID, capturedAt)
+			WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce($2, '-infinity'::timestamptz)
+			ORDER BY c.created_at ASC LIMIT 40`, j.Task, capturedAt)
 		if err != nil {
 			return err
 		}

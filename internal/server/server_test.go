@@ -101,7 +101,12 @@ func (f *fixture) signup(slug string) string {
 	if code != 303 || out["_location"] != "/" {
 		f.t.Fatalf("verify: %d %v", code, out)
 	}
-	return "http://" + slug + ".handoff.test"
+	host := "http://" + slug + ".handoff.test"
+	// A new workspace starts with example tasks; these tests want an empty one.
+	if code, out := f.do("POST", host+"/api/tools/clear_examples", map[string]any{}, map[string]string{"X-Handoff": "1"}); code != 200 || out["cleared"] != 3.0 {
+		f.t.Fatalf("clear examples: %d %v", code, out)
+	}
+	return host
 }
 
 func TestOAuthAndMCP(t *testing.T) {
@@ -168,7 +173,7 @@ func TestOAuthAndMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tl.Tools) != 35 {
+	if len(tl.Tools) != 36 {
 		t.Fatalf("tools: %d", len(tl.Tools))
 	}
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_tasks",

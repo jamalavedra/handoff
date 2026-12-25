@@ -128,6 +128,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "watch_task", Agent: true, ReadOnly: true, Description: "Show others you have a task open for the next 30 seconds, optionally typing a comment. Returns who else is there."}, s.WatchTask),
 		def(Tool{Name: "activity", Agent: true, ReadOnly: true, Description: "Recent changes across the workspace, newest first, optionally only one member's."}, s.Activity),
 
+		def(Tool{Name: "list_automation_runs", Agent: true, ReadOnly: true, Description: "The run history of an automation (a repeating task), newest first: why each run started, its steps, how it ended and why, and the tasks it created or changed."}, s.ListAutomationRuns),
+
 		def(Tool{Name: "create_project", Description: "Create a project."}, s.CreateProject),
 		def(Tool{Name: "update_project", Description: "Rename a project or change its description or emoji."}, s.UpdateProject),
 		def(Tool{Name: "delete_attachment", Destructive: true, Description: "Delete a file you attached to a task or note, for good; admins can delete any."}, s.DeleteAttachment),
@@ -139,6 +141,9 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "delete_view", Destructive: true, Description: "Delete a saved view."}, s.DeleteView),
 		def(Tool{Name: "create_agent", Description: "Add an agent you own."}, s.CreateAgent),
 		def(Tool{Name: "update_agent", Description: "Rename, change permissions of, or revoke an agent."}, s.UpdateAgent),
+		def(Tool{Name: "list_personas", ReadOnly: true, Description: "Agents with their own instructions, which Handoff runs when they're @mentioned or handed a task."}, s.ListPersonas),
+		def(Tool{Name: "set_persona", Description: "Admins: give an agent its own instructions (markdown), and optionally a model and an emoji. It then answers @mentions in task chats and takes on tasks handed to it."}, s.SetPersona),
+		def(Tool{Name: "delete_persona", Destructive: true, Description: "Admins: take an agent's instructions away; it stays an agent, but Handoff no longer runs it."}, s.DeletePersona),
 		def(Tool{Name: "list_approvals", ReadOnly: true, Description: "Pending agent requests you can decide."}, s.ListApprovals),
 		def(Tool{Name: "decide_approval", Description: "Approve or reject an agent request."}, s.DecideApproval),
 		def(Tool{Name: "set_webhook", Description: "Owners and admins: POST an agent's notifications (assigned, mentioned, due, approvals) to a URL, signed with a secret returned once. Empty url removes it; rotate=true issues a new secret."}, s.SetWebhook),
@@ -161,6 +166,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "disable_triage", Description: "Admins: stop triaging new tasks."}, s.DisableTriage),
 		def(Tool{Name: "set_background_model", Description: "Admins: choose a model (often a cheaper one) for the agent's background jobs; empty base_url and model go back to the agent's own model."}, s.SetBackgroundModel),
 		def(Tool{Name: "set_monthly_token_cap", Description: "Admins: stop the agent's background jobs once the workspace's model calls this month reach this many tokens; 0 removes the cap."}, s.SetMonthlyTokenCap),
+		def(Tool{Name: "set_timezone", Description: "Set your own timezone; your automations run in it."}, s.SetTimezone),
+		def(Tool{Name: "clear_examples", Destructive: true, Description: "Move the example tasks a new workspace starts with to the trash."}, s.ClearExamples),
 		def(Tool{Name: "get_assistant", ReadOnly: true, Description: "Whether the in-app assistant is set up, and which agent it acts as."}, s.GetAssistant),
 		def(Tool{Name: "assistant_chat", Description: "Ask the workspace's assistant (the triage agent and model) to answer or act, given the conversation so far. It acts as that agent on your behalf."}, s.AssistantChat),
 		def(Tool{Name: "invite", Description: "Invite a person by email (admins)."}, s.Invite),

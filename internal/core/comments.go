@@ -129,6 +129,10 @@ func (c *call) renotify(r *commentRow, body string) error {
 	if err != nil {
 		return err
 	}
+	hosted, err := c.hosted()
+	if err != nil {
+		return err
+	}
 	before := c.mentioned(r.body)
 	for _, m := range c.mentioned(body) {
 		if slices.Contains(before, m) || slices.Contains(told, m.ID) {
@@ -137,16 +141,10 @@ func (c *call) renotify(r *commentRow, body string) error {
 		if err := c.notifyComment(m, "mention", r.taskID, r.id, body); err != nil {
 			return err
 		}
-		// The workspace's own agent answers people who mention it, as it does for a new message.
-		if m.IsAgent() && !c.p.Member.IsAgent() {
-			var own bool
-			if err := c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM triage_settings WHERE agent_id = $1::uuid)`, m.ID).Scan(&own); err != nil {
+		// An agent Handoff runs answers people who mention it, as it does for a new message.
+		if hosted[m.ID] && !c.p.Member.IsAgent() {
+			if err := c.requestAgent(agentRequest{kind: "reply", task: r.taskID, agent: m.ID, author: c.p.Member, comment: &r.id}); err != nil {
 				return err
-			}
-			if own {
-				if err := c.requestAgent("reply", r.taskID, &r.id); err != nil {
-					return err
-				}
 			}
 		}
 	}

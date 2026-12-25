@@ -28,6 +28,7 @@ import { completedText, patchTask, reopen, undoableClose, useChangeFlash, useTri
 import { Skeleton } from "@/components/ui/skeleton";
 import { progressLabel } from "../todos";
 import { eventDetail, revertable, verb, type Names } from "../events";
+import { ExamplesBar, FirstRun } from "../components/first-run";
 import { NewNote, ProjectNotes, useProjectNotes } from "./notes";
 import { useSelection } from "../hooks/use-selection";
 
@@ -182,7 +183,8 @@ function MyTasks({ title, scope, path, saved, due, page, canSave, empty }: { tit
       {page && <PageBar page={page} view={view} />}
       <InlineNewTask due={due ? isoDate(new Date()) : undefined} />
       <ErrorText error={q.error} />
-      <Tasks tasks={q.data?.tasks} done={recent.data?.tasks} view={view} ctx={{ people }} query={query} onQuery={setQuery} empty={empty} />
+      {scope === "mine" && <ExamplesBar tasks={q.data?.tasks} />}
+      {scope === "mine" && q.data?.tasks.length === 0 && prefs.layout !== "board" ? <FirstRun /> : <Tasks tasks={q.data?.tasks} done={recent.data?.tasks} view={view} ctx={{ people }} query={query} onQuery={setQuery} empty={empty} />}
       {prefs.layout !== "board" && prefs.show_done && !!completed?.length && (
         <section className="mt-8" aria-label="Completed">
           <h2 className="mb-2 px-1 text-[13px] font-medium text-muted-foreground">Completed</h2>

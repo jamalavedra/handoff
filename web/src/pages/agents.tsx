@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Bot, Check, KeyRound, Plus, Send, RotateCw, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
-import { ago, api, cn, type Member, type Permissions, type Project, type Task, type Webhook } from "../lib";
+import { Bot, Check, KeyRound, Plus, Send, RotateCw, Sparkles, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
+import { ago, api, cn, type Member, type Permissions, type Persona, type Project, type Task, type Webhook } from "../lib";
 import { toast } from "sonner";
-import { Badge, Card, Empty, ErrorText } from "../components/app";
+import { Avatar, Badge, Card, Empty, ErrorText } from "../components/app";
 import { ConfirmButton, CopyField, IconTile, SettingsSection, StatusDot, Toggle } from "../components/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Markdown } from "../components/markdown";
+import { EmojiPicker } from "../components/emoji";
 import { useMe } from "../main";
 import { SettingsHeader } from "./settings";
 import { useInvalidate } from "./tasks";
@@ -38,6 +41,8 @@ export function AgentsPage() {
   const [name, setName] = useState("");
   const create = useMutation({ mutationFn: () => api.tool("create_agent", { name }), onSuccess: () => { toast(`${name} added`); setName(""); invalidate(); } });
   const decide = useMutation({ mutationFn: (v: { id: string; approve: boolean }) => api.tool("decide_approval", v), onSuccess: invalidate });
+  const personas = useQuery({ queryKey: ["personas"], queryFn: () => api.tool<{ personas: Persona[] }>("list_personas") });
+  const admin = me.data?.member?.role === "admin";
   const agents = members.data?.members.filter((m) => m.kind === "agent") ?? [];
   const mcp = me.data?.mcp_url ?? "";
   return (
@@ -80,7 +85,7 @@ export function AgentsPage() {
 
       <SettingsSection title="Agents" description={agents.length ? `${agents.length} connected to this workspace.` : undefined}>
         <div className="flex flex-col gap-3">
-          {members.data && agents.length === 0 ? <Card><Empty>No agents yet. Connect one above.</Empty></Card> : agents.map((a) => <AgentCard key={a.id} a={a} mine={a.owner?.id === me.data?.member?.id || me.data?.member?.role === "admin"} />)}
+          {members.data && agents.length === 0 ? <Card><Empty>No agents yet. Connect one above.</Empty></Card> : agents.map((a) => <AgentCard key={a.id} a={a} mine={a.owner?.id === me.data?.member?.id || admin} admin={admin} persona={personas.data?.personas.find((p) => p.agent.id === a.id)} />)}
         </div>
       </SettingsSection>
     </>
@@ -101,7 +106,7 @@ function Step({ n, icon: Icon, title, hint, children }: { n: number; icon?: type
   );
 }
 
-function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
+function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admin: boolean; persona?: Persona }) {
   const invalidate = useInvalidate();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
   const keys = useQuery({ queryKey: ["keys", a.id], queryFn: () => api.get<{ keys: Key[] }>(`/api/agents/${a.id}/keys`), enabled: mine });
@@ -119,7 +124,7 @@ function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-3 p-4">
-        <IconTile icon={Bot} className="border-violet-200 bg-violet-50 dark:border-violet-900 dark:bg-violet-950 [&_svg]:text-violet-600" />
+        {a.emoji ? <Avatar m={a} className="size-9 rounded-xl text-sm" /> : <IconTile icon={Bot} className="border-violet-200 bg-violet-50 dark:border-violet-900 dark:bg-violet-950 [&_svg]:text-violet-600" />}
         <div className="min-w-0 flex-1">
           <div className="font-medium">{a.name}</div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -133,6 +138,8 @@ function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
             onConfirm={disconnect} />
         )}
       </div>
+      <TakesOn a={a} mine={mine} />
+      <PersonaSection key={persona?.updated_at} a={a} persona={persona} admin={admin} />
       {mine ? (
         <div className="grid gap-x-8 gap-y-6 border-t border-border p-4 md:grid-cols-3">
           <div>
@@ -176,6 +183,76 @@ function AgentCard({ a, mine }: { a: Member; mine: boolean }) {
       {mine && <WebhookSection a={a} />}
       <div className="px-4 pb-3 empty:hidden"><ErrorText error={save.error || mkKey.error} /></div>
     </Card>
+  );
+}
+
+// TakesOn is the agent's routing rule: new tasks nobody owns go to the agent whose text clearly covers them.
+function TakesOn({ a, mine }: { a: Member; mine: boolean }) {
+  const invalidate = useInvalidate();
+  const saved = a.takes_on ?? "";
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const save = useMutation({
+    mutationFn: () => api.tool("update_agent", { id: a.id, takes_on: text }),
+    onSuccess: () => { toast(text.trim() ? `${a.name} takes on: ${text.trim()}` : `${a.name} no longer takes on new tasks`); invalidate(); },
+  });
+  if (!mine) return saved ? <p className="border-t border-border p-4 text-sm"><span className="font-medium">Takes on:</span> {saved}</p> : null;
+  return (
+    <form className="border-t border-border p-4 text-sm" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label htmlFor={`takes-on-${a.id}`} className="font-medium">Takes on</label>
+      <p id={`takes-on-hint-${a.id}`} className="mb-2 max-w-2xl text-[13px] text-muted-foreground">New tasks nobody was picked for go to {a.name} when they clearly fit. Leave it empty and none do.</p>
+      <div className="flex max-w-2xl flex-col gap-2 sm:flex-row sm:items-start">
+        <Textarea id={`takes-on-${a.id}`} aria-describedby={`takes-on-hint-${a.id}`} rows={2} maxLength={500} placeholder="Bug reports and anything in Engineering" value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" variant="secondary" disabled={save.isPending || text.trim() === saved}>{save.isPending ? "Saving…" : "Save"}</Button>
+      </div>
+      <ErrorText error={save.error} />
+    </form>
+  );
+}
+
+// PersonaSection gives an agent its own instructions, so Handoff runs it: @mention it in a task's chat or
+// hand it a task. Admins edit it; everyone else reads it.
+function PersonaSection({ a, persona, admin }: { a: Member; persona?: Persona; admin: boolean }) {
+  const invalidate = useInvalidate();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ instructions: persona?.instructions ?? "", model: persona?.model ?? "", emoji: a.emoji ?? "" });
+  const save = useMutation({
+    mutationFn: () => api.tool("set_persona", { agent: a.id, ...f }),
+    onSuccess: () => { toast(`${a.name} is ready. Mention it in a task's chat.`); invalidate(); },
+  });
+  const remove = async () => { await api.tool("delete_persona", { agent: a.id }); toast(`${a.name} no longer answers in Handoff`); invalidate(); };
+  if (!admin && !persona) return null;
+  return (
+    <div className="border-t border-border p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Sparkles className="size-4 text-muted-foreground" />
+        <span className="font-medium">Persona</span>
+        <StatusDot tone={persona ? "on" : "off"}>{persona ? "Answers in Handoff" : "Off"}</StatusDot>
+        <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-expanded={open} aria-controls={`persona-${a.id}`} aria-label={`${open ? "Close" : persona ? (admin ? "Edit" : "Read") : "Write"} ${a.name}'s instructions`} onClick={() => setOpen(!open)}>
+          {open ? "Close" : persona ? (admin ? "Edit" : "Read") : "Write instructions"}
+        </Button>
+      </div>
+      {!open ? null : !admin ? <div id={`persona-${a.id}`} className="mt-2 max-w-2xl"><Markdown text={persona!.instructions} /></div> : (
+        <form id={`persona-${a.id}`} className="mt-2 flex max-w-2xl flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <p className="text-[13px] text-muted-foreground">With instructions of its own, {a.name} answers when it's @mentioned in a task's chat and takes on tasks handed to it, using the workspace agent's provider and key.</p>
+          <label className="font-medium">Instructions
+            <Textarea required rows={6} maxLength={8000} className="mt-1 font-normal" placeholder={"You are the devil's advocate.\n- Argue the other side of what's proposed.\n- End with the strongest objection."} value={f.instructions} onChange={(e) => setF({ ...f, instructions: e.target.value })} />
+            <span className="text-xs font-normal text-muted-foreground">Markdown.</span>
+          </label>
+          <div className="flex items-end gap-3">
+            <div><div className="mb-1 font-medium">Avatar</div><EmojiPicker value={f.emoji} onChange={(emoji) => setF({ ...f, emoji })} label={`Avatar for ${a.name}`} /></div>
+            <label className="min-w-0 flex-1 font-medium">Model <span className="font-normal text-muted-foreground">(optional)</span>
+              <Input className="mt-1" placeholder="Same as the workspace's agent" maxLength={200} value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} />
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="submit" variant="secondary" disabled={save.isPending || !f.instructions.trim()}>{save.isPending ? "Saving…" : "Save"}</Button>
+            {persona && <ConfirmButton icon={Trash2} label="Remove" title={`Remove ${a.name}'s instructions?`} pendingLabel="Removing…" description={<>It stops answering in task chats and taking on tasks here. It stays connected as an agent.</>} onConfirm={remove} />}
+          </div>
+          <ErrorText error={save.error} />
+        </form>
+      )}
+    </div>
   );
 }
 

@@ -335,7 +335,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base["org"] = p.Org
-	base["member"] = map[string]any{"id": p.Member.ID, "name": p.Member.Name, "email": p.Member.Email, "role": p.Member.Role}
+	base["member"] = map[string]any{"id": p.Member.ID, "name": p.Member.Name, "email": p.Member.Email, "role": p.Member.Role, "timezone": p.Member.Timezone}
 	writeJSON(w, 200, base)
 }
 

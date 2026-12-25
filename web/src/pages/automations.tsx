@@ -1,11 +1,13 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, Plus, Repeat as RepeatIcon, Webhook, Zap } from "lucide-react";
+import { History, Pause, Play, Plus, Repeat as RepeatIcon, Webhook, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, cn, projectName, type Member, type MemberRef, type Project, type Task } from "../lib";
 import { isoDate, repeatLabel, scheduleLabel, type Repeat } from "../quickadd";
 import { Avatar, Card, DuePill, ErrorText, PageHeader } from "../components/app";
 import { TaskLink } from "../components/tasklink";
+import { AutomationRuns } from "../components/automation-runs";
+import { deviceTimezone } from "../hooks/use-timezone";
 import { patchTask, undoable } from "../components/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,8 +27,8 @@ export function AutomationsPage() {
   const q = useQuery({ queryKey: ["tasks", "automations"], queryFn: allAutomations });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
   const [creating, setCreating] = useState(false);
-  // Paused rows drop out at once (the optimistic patch clears repeat); soonest first.
-  const tasks = q.data?.tasks.filter((t) => t.repeat).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
+  // Soonest first, paused ones last.
+  const tasks = q.data?.tasks.filter((t) => t.repeat).sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
   const byId = new Map(members.data?.members.map((m) => [m.id, m]));
   return (
     <>
@@ -70,11 +72,17 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
   const qc = useQueryClient();
   const invalidate = useInvalidate();
   const was = t.repeat!;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  // An agent's automation keeps its place while paused. A person's has no start to hold back: pausing it
+  // stops the repeat, and the current task stays theirs.
+  const byAgent = t.assignee?.kind === "agent";
+  const set = (paused: boolean) => api.tool("update_task", { id: t.id, ...(byAgent ? { paused } : { repeat: paused ? "" : was }) });
   const pause = useMutation({
-    mutationFn: () => api.tool("update_task", { id: t.id, repeat: "" }),
-    onMutate: () => patchTask(qc, t.id, { repeat: undefined }),
+    mutationFn: set,
+    onMutate: (paused) => patchTask(qc, t.id, byAgent ? { paused } : { repeat: undefined }),
     onError: (e, _v, rollback) => { rollback?.(); toast.error(e instanceof Error ? e.message : String(e)); },
-    onSuccess: () => undoable(qc, `Paused “${t.title}”`, () => api.tool("update_task", { id: t.id, repeat: was })),
+    onSuccess: (_, paused) => undoable(qc, `${paused ? "Paused" : "Turned on"} “${t.title}”`, () => set(!paused), () => set(paused)),
     onSettled: invalidate,
   });
   // Agents only: the workspace's agent takes it on, another agent's webhook is called.
@@ -93,7 +101,7 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
         {/* Narrow rows: schedule and project, then who runs it. Wide rows: one line. */}
         <span className="flex min-w-0 flex-col gap-1 text-[13px] text-muted-foreground @2xl:flex-row @2xl:items-center @2xl:gap-2">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="flex min-w-0 items-center gap-1 font-medium text-foreground/80"><RepeatIcon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{scheduleLabel(was, t.due)}</span></span>
+            <span className="flex min-w-0 items-center gap-1 font-medium text-foreground/80"><RepeatIcon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{scheduleLabel(was, t.due)}{t.run_at && ` at ${t.run_at}`}</span></span>
             <span aria-hidden>·</span>
             <span className="truncate">{t.project}</span>
           </span>
@@ -102,18 +110,63 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
         </span>
       </TaskLink>
       <div className="flex shrink-0 items-center gap-2">
-        {t.due && <span className="flex items-center gap-1.5"><span className="hidden text-xs text-muted-foreground @lg:inline">Next</span><DuePill due={t.due} /></span>}
+        {t.paused ? <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-muted-foreground">Paused</span> : t.due && <span className="flex items-center gap-1.5"><span className="hidden text-xs text-muted-foreground @lg:inline">Next</span><DuePill due={t.due} /></span>}
         {t.assignee?.kind === "agent" && (
           <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={run.isPending} onClick={() => run.mutate()} aria-label={`Run ${t.title} now`} title={`Run the upcoming occurrence now (${t.assignee.name}); the next one stays on schedule`}>
             <Play className="size-3.5" /><span className="hidden @lg:inline">Run now</span>
           </Button>
         )}
-        <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={pause.isPending} onClick={() => pause.mutate()} aria-label={`Pause ${t.title}`} title="Stop repeating; the current task stays open">
-          <Pause className="size-3.5" /><span className="hidden @lg:inline">Pause</span>
+        <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={pause.isPending} onClick={() => pause.mutate(!t.paused)} aria-label={`${t.paused ? "Turn on" : "Pause"} ${t.title}`} title={t.paused ? "Start it on schedule again" : byAgent ? "Don't start it on its own until you turn it on again" : "Stop repeating; the current task stays open"}>
+          {t.paused ? <RepeatIcon className="size-3.5" /> : <Pause className="size-3.5" />}<span className="hidden @lg:inline">{t.paused ? "Turn on" : "Pause"}</span>
         </Button>
+        {t.assignee?.kind === "agent" && (
+          <Button size="sm" variant="ghost" className="text-muted-foreground" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} aria-label={`Schedule and runs of ${t.title}`}>
+            <History className="size-3.5" /><span className="hidden @lg:inline">Runs</span>
+          </Button>
+        )}
       </div>
     </div>
+    {open && (
+      <div id={panel} className="flex flex-col gap-4 border-t border-border bg-muted/40 px-4 py-3">
+        <RunTime t={t} />
+        <AutomationRuns task={t.id} />
+      </div>
+    )}
     </div>
+  );
+}
+
+// RunTime sets when the agent starts on the due date, in the timezone of whoever made the automation.
+function RunTime({ t }: { t: Task }) {
+  const invalidate = useInvalidate();
+  const [at, setAt] = useState(t.run_at ?? "");
+  const save = useMutation({
+    mutationFn: () => api.tool("update_task", { id: t.id, run_at: at }),
+    onSuccess: () => { toast(at ? `“${t.title}” starts at ${at}` : `“${t.title}” starts first thing in the day`); invalidate(); },
+  });
+  return (
+    <form className="flex flex-wrap items-center gap-2 text-[13px]" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <label className="flex items-center gap-2 font-medium">Starts at
+        <Input type="time" className="w-32" value={at} onChange={(e) => setAt(e.target.value)} />
+      </label>
+      {t.timezone && <span className="text-muted-foreground">{t.timezone}</span>}
+      {at !== (t.run_at ?? "") && <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>Save</Button>}
+      <ErrorText error={save.error} />
+    </form>
+  );
+}
+
+// ZoneNote says which timezone your times are in, and moves them to this device's when that differs.
+function ZoneNote() {
+  const invalidate = useInvalidate();
+  const zone = useMe().data?.member?.timezone || "UTC";
+  const here = deviceTimezone();
+  const move = useMutation({ mutationFn: () => api.tool("set_timezone", { timezone: here }), onSuccess: invalidate });
+  return (
+    <span className="text-xs font-normal text-muted-foreground">In {zone} time.
+      {zone !== here && <> <button type="button" className="underline underline-offset-2 hover:text-foreground" disabled={move.isPending} onClick={() => move.mutate()}>Use {here} for all your automations</button></>}
+      <ErrorText error={move.error} />
+    </span>
   );
 }
 
@@ -138,7 +191,7 @@ function Runner({ m, agent }: { m?: MemberRef; agent?: Member }) {
   );
 }
 
-const blank = () => ({ title: "", repeat: "weekly" as Repeat, due: isoDate(new Date()), assignee: "", project: "" });
+const blank = () => ({ title: "", repeat: "weekly" as Repeat, due: isoDate(new Date()), run_at: "", assignee: "", project: "" });
 
 function NewAutomation({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const me = useMe();
@@ -154,6 +207,7 @@ function NewAutomation({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const fallback = assistant.data?.agent && people.some((m) => m.id === assistant.data.agent!.id) ? assistant.data.agent.id : me.data?.member?.id ?? "";
   const assignee = f.assignee || fallback;
   const list = projects.data?.projects ?? [];
+  const byAgent = agents.some((m) => m.id === assignee);
   const project = f.project || list.find((p) => p.name === "Inbox")?.id || list[0]?.id || "";
   const close = (o: boolean) => { if (!o) setF(blank()); onOpenChange(o); };
   // One id per submission: a repeated submit or retry returns the same automation instead of a second one.
@@ -162,7 +216,7 @@ function NewAutomation({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     mutationFn: () => {
       submission.current ??= `automation-${crypto.randomUUID()}`;
       const due = f.repeat === "weekdays" && f.due ? nextWeekday(f.due) : f.due;
-      return api.tool("create_tasks", { tasks: [{ title: f.title.trim(), repeat: f.repeat, due: due || undefined, assignee: assignee || undefined, project: project || undefined, external_id: submission.current }] });
+      return api.tool("create_tasks", { tasks: [{ title: f.title.trim(), repeat: f.repeat, run_at: byAgent ? f.run_at || undefined : undefined, due: due || undefined, assignee: assignee || undefined, project: project || undefined, external_id: submission.current }] });
     },
     onSuccess: () => {
       submission.current = null;
@@ -206,6 +260,12 @@ function NewAutomation({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               </NativeSelect>
             </label>
           </div>
+          {byAgent && (
+            <label className="flex flex-col gap-1.5 font-medium">Starts at
+              <Input type="time" value={f.run_at} onChange={(e) => setF({ ...f, run_at: e.target.value })} />
+            </label>
+          )}
+          {byAgent && <ZoneNote />}
           <ErrorText error={create.error} />
         </form>
         <DialogFooter>

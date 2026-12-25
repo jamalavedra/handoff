@@ -84,6 +84,7 @@ type Usage = { month: string; input_tokens: number; output_tokens: number; calls
 type Triage = {
   enabled: boolean; agent?: { id: string; name: string }; base_url?: string; model?: string; has_credential: boolean;
   background_base_url?: string; background_model?: string; background_has_credential?: boolean; monthly_token_cap?: number; usage?: Usage;
+  briefing?: { id: string; run_at?: string; paused: boolean };
 };
 
 // Any OpenAI-compatible endpoint works; these are the common ones, each with a sensible default model.
@@ -180,9 +181,29 @@ function TriageSettings({ agents }: { agents: Member[] }) {
           </div>
           <ErrorText error={save.error || off.error || q.error || test.error || makeAgent.error} />
         </form>
+        {t?.enabled && t.briefing && <Briefing b={t.briefing} />}
         {t?.enabled && <BackgroundSettings t={t} />}
       </Card>
     </>
+  );
+}
+
+// Briefing is the daily briefing that comes with the agent, paused until someone wants it.
+function Briefing({ b }: { b: NonNullable<Triage["briefing"]> }) {
+  const invalidate = useInvalidate();
+  const turn = useMutation({
+    mutationFn: () => api.tool("update_task", { id: b.id, paused: !b.paused }),
+    onSuccess: () => { toast(b.paused ? "Daily briefing is on" : "Daily briefing is paused"); invalidate(); },
+  });
+  return (
+    <div className="mt-6 flex max-w-md flex-wrap items-center gap-3 border-t border-border pt-4 text-sm">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Daily briefing</div>
+        <p className="text-foreground/70">{b.run_at ? `Every day at ${b.run_at}` : "Every day"}: what's due, what's overdue, what agents finished and what waits on you. Change it under Automations.</p>
+        <ErrorText error={turn.error} />
+      </div>
+      <Button type="button" size="sm" variant={b.paused ? "default" : "outline"} disabled={turn.isPending} onClick={() => turn.mutate()} aria-label={`${b.paused ? "Turn on" : "Pause"} the daily briefing`}>{b.paused ? "Turn on" : "Pause"}</Button>
+    </div>
   );
 }
 

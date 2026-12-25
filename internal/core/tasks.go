@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -59,6 +60,9 @@ type TaskOut struct {
 	TriageError    string        `json:"triage_error,omitempty"`
 	AgentNote      string        `json:"agent_note,omitempty" jsonschema:"start of the latest comment an agent left, for a one-line status"`
 	Repeat         string        `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly: completing it creates the next one"`
+	RunAt          string        `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date"`
+	Timezone       string        `json:"timezone,omitempty" jsonschema:"the timezone run_at is in"`
+	Paused         bool          `json:"paused,omitempty" jsonschema:"a repeating task that doesn't start on its own for now"`
 	WaitingOn      *MemberRef    `json:"waiting_on,omitempty" jsonschema:"the person the workspace's agent handed this back to for their input"`
 	Todos          []TodoOut     `json:"todos,omitempty" jsonschema:"the task's steps, in order (get_task)"`
 	TodoProgress   *TodoProgress `json:"todo_progress,omitempty" jsonschema:"how many todos are done, when it has any"`
@@ -79,6 +83,8 @@ type taskRow struct {
 	Triage, TriageError, AgentNote, Repeat, WaitingOn          string
 	TodosDone, TodosTotal                                      int
 	Props                                                      Props // by property id; see properties.go
+	RunAt                                                      string
+	Paused                                                     bool
 }
 
 // openBlockers counts unfinished blockers of t; the same expression drives "ready".
@@ -93,7 +99,8 @@ const taskSelect = `SELECT t.id, t.project_id::text, t.title, t.body, t.status, 
 	coalesce((SELECT array_agg(d.blocked_id ORDER BY d.blocked_id) FROM task_deps d WHERE d.org_id = t.org_id AND d.blocker_id = t.id), '{}'),
 	` + openBlockers + `, ` + unseen + `, coalesce(t.triage, ''), t.triage_error, ` + agentNote + `, t.repeat, coalesce(t.waiting_on::text, ''),
 	(SELECT count(*) FILTER (WHERE td.done) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id),
-	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id), t.props
+	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id), t.props,
+	t.run_at, t.paused
 	FROM tasks t`
 
 // agentNote is the start of the newest comment by an agent: what it last said about the task.
@@ -126,7 +133,7 @@ func (c *call) queryTasks(where string, args ...any) ([]*taskRow, error) {
 		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Title, &r.Body, &r.Status, &r.Priority,
 			&r.AssigneeID, &r.Parent, &r.ExternalID, &r.ClaimedBy, &r.CreatedBy, &r.OnBehalfOf, &r.CloseReason,
 			&r.Due, &r.ClaimExpires, &r.ClosedAt, &r.DeletedAt, &r.CreatedAt, &r.Updated, &r.Labels,
-			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal, &r.Props); err != nil {
+			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal, &r.Props, &r.RunAt, &r.Paused); err != nil {
 			return nil, err
 		}
 		hasProps = hasProps || len(r.Props) > 0
@@ -149,7 +156,7 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 		CreatedBy: c.ref(r.CreatedBy), OnBehalfOf: c.ref(r.OnBehalfOf), CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.Updated),
 		ClosedAt: ts(r.ClosedAt), CloseReason: r.CloseReason, DeletedAt: ts(r.DeletedAt),
 		BlockedBy: nonNil(r.BlockedBy), Blocks: nonNil(r.Blocks), Unseen: r.Unseen,
-		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
+		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
 		URL: c.s.Cfg.OrgURL(c.p.Org.Slug) + "/tasks/" + r.ID,
 	}
 	if p := c.projects[r.ProjectID]; p != nil {
@@ -157,6 +164,12 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 	}
 	if r.Due != nil {
 		o.Due = r.Due.UTC().Format("2006-01-02")
+	}
+	if r.RunAt != "" {
+		o.Timezone = "UTC"
+		if m := c.members[cmp.Or(r.OnBehalfOf, r.CreatedBy)]; m != nil {
+			o.Timezone = cmp.Or(m.Timezone, "UTC")
+		}
 	}
 	if claimActive(r) {
 		o.ClaimedBy = c.ref(r.ClaimedBy)
@@ -250,6 +263,7 @@ type ContextOut struct {
 	OwnerTasks   []TaskOut    `json:"owner_tasks,omitempty" jsonschema:"for agents: open tasks assigned to the human you act for"`
 	ClaimedByMe  []TaskOut    `json:"claimed_by_me"`
 	Ready        []TaskOut    `json:"ready"`
+	Agents       []AgentRule  `json:"agents" jsonschema:"other agents and what they take on, so you can assign them work that fits"`
 	InboxUnread  int          `json:"inbox_unread" jsonschema:"unread @mentions, assignments and approval requests; read them with inbox"`
 	Guidelines   string       `json:"guidelines"`
 }
@@ -266,6 +280,7 @@ const Guidelines = `Handoff is the shared task list for this company's people an
 - Mention someone with @Name in a comment. Check inbox for mentions, assignments and approval requests, and mark_read once handled.
 - update_task appends to the body by default. Replacing the whole body needs confirm=true; only do it when the user asked.
 - trash moves a task to a 30-day trash (restore brings it back). Some agents need a human to approve deletes.
+- When a task fits what another agent takes on (get_context lists agents), hand it over by assigning it to them with update_task.
 - Every change you make is recorded under your agent name, on behalf of the person you act for.`
 
 func (s *Service) GetContext(ctx context.Context, p *Principal, _ struct{}) (ContextOut, error) {
@@ -274,6 +289,7 @@ func (s *Service) GetContext(ctx context.Context, p *Principal, _ struct{}) (Con
 		out.You = c.memberOut(p.Member)
 		out.Org = *p.Org
 		out.Guidelines = Guidelines
+		out.Agents = rulesOf(slices.DeleteFunc(c.takers(), func(m *Member) bool { return m.ID == p.Member.ID }))
 		var err error
 		if out.InboxUnread, err = c.unreadCount(); err != nil {
 			return err
@@ -630,6 +646,8 @@ type NewTask struct {
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"'me', 'owner', a name, email or id"`
 	Due        string   `json:"due,omitempty" jsonschema:"YYYY-MM-DD"`
 	Repeat     string   `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly"`
+	RunAt      string   `json:"run_at,omitempty" jsonschema:"HH:MM, for a repeating task assigned to an agent: when it starts on its due date, in your timezone"`
+	Paused     bool     `json:"paused,omitempty" jsonschema:"for a repeating task: don't start it on its own yet"`
 	Unassigned bool     `json:"unassigned,omitempty" jsonschema:"leave it unassigned on purpose (in the web app, new tasks otherwise go to their creator)"`
 	Labels     []string `json:"labels,omitempty"`
 	Props      Props    `json:"props,omitempty" jsonschema:"the project's own properties, by name (list_projects describes them)"`
@@ -661,18 +679,20 @@ func (s *Service) CreateTasks(ctx context.Context, p *Principal, in CreateTasksI
 			return err
 		}
 		c.mine = !p.Member.IsAgent() && p.Via == "web"
-		// Tasks people create go to the triage agent; agents' own tasks are taken as written.
-		if !p.Member.IsAgent() {
-			on, err := c.triageEnabled()
-			if err != nil {
+		// Tasks people create go to the triage agent; agents' own tasks are taken as written. So are the ones
+		// a person's assistant makes for them, unless nobody was named and there are rules to route them by.
+		var triage bool
+		if !p.Member.IsAgent() || (p.personal && len(c.takers()) > 0) {
+			var err error
+			if triage, err = c.triageEnabled(); err != nil {
 				return err
 			}
-			c.triage = on
 		}
 		ids := make([]string, len(in.Tasks))
 		byExt := map[string]string{}
 		fresh := make([]bool, len(in.Tasks))
 		for i, nt := range in.Tasks {
+			c.triage = triage && (!p.Member.IsAgent() || nt.Assignee == "")
 			id, created, err := c.createOne(nt)
 			if err != nil {
 				return fmt.Errorf("task %d (%q): %w", i+1, nt.Title, err)
@@ -834,7 +854,7 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	}
 	nt := NewTask{
 		Title: r.Title, Body: r.Body, Project: r.ProjectID, Priority: &prio, Todos: todos,
-		Due: nextDue(r.Repeat, r.Due, today, day).Format("2006-01-02"), Labels: r.Labels, Repeat: r.Repeat,
+		Due: nextDue(r.Repeat, r.Due, today, day).Format("2006-01-02"), Labels: r.Labels, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused,
 	}
 	if m := c.members[r.AssigneeID]; m != nil && m.Status == "active" {
 		nt.Assignee = m.ID
@@ -850,7 +870,7 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks n SET repeat_day = $2, props = t.props FROM tasks t WHERE n.id = $1 AND t.id = $3`, id, day, r.ID); err != nil {
+	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks n SET repeat_day = $2, props = t.props, series_id = coalesce(t.series_id, t.id) FROM tasks t WHERE n.id = $1 AND t.id = $3`, id, day, r.ID); err != nil {
 		return nil, err
 	}
 	n, err := c.getTask(id, false, false)
@@ -927,6 +947,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	runAt, err := parseRunAt(nt.RunAt)
+	if err != nil {
+		return "", false, err
+	}
 	var parent, ext *string
 	if nt.Parent != "" {
 		pt, err := c.getTask(nt.Parent, false, false)
@@ -950,10 +974,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 			triage = &pending
 		}
 		_, err = c.tx.Exec(c.ctx, `INSERT INTO tasks (org_id, id, project_id, title, body, priority, assignee_id, due_at, labels,
-			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat, props)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat, props, run_at, paused)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 			c.p.Org.ID, id, pr.ID, title, nt.Body, prio, assignee, due, cleanLabels(nt.Labels), parent, ext, c.p.Member.ID, c.p.onBehalfOf(),
-			triage, explicitFields(nt), repeat, props)
+			triage, explicitFields(nt), repeat, props, runAt, nt.Paused)
 		if db.IsUniqueViolation(err) {
 			if _, err := c.tx.Exec(c.ctx, `ROLLBACK TO SAVEPOINT create_task`); err != nil {
 				return "", false, err
@@ -1027,6 +1051,8 @@ type UpdateTaskIn struct {
 	Project  string   `json:"project,omitempty" jsonschema:"move to this project"`
 	Repeat   *string  `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly; empty string stops repeating"`
 	Props    Props    `json:"props,omitempty" jsonschema:"the project's own properties to change, by name (list_projects describes them): {\"Stage\": \"Lead\"}; null clears one, the others stay"`
+	RunAt    *string  `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date; empty string for the start of the day"`
+	Paused   *bool    `json:"paused,omitempty" jsonschema:"true pauses a repeating task: it doesn't start on its own until this is false"`
 }
 
 type TaskResult struct {
@@ -1156,6 +1182,18 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		put("repeat", rp)
 		changed["repeat"] = rp
 	}
+	if in.RunAt != nil {
+		at, err := parseRunAt(*in.RunAt)
+		if err != nil {
+			return nil, err
+		}
+		put("run_at", at)
+		changed["run_at"] = at
+	}
+	if in.Paused != nil {
+		put("paused", *in.Paused)
+		changed["paused"] = *in.Paused
+	}
 	project := r.ProjectID
 	if in.Project != "" {
 		pr, err := c.resolveProject(in.Project)
@@ -1185,14 +1223,13 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 	if err := c.notify(newAssignee, "assigned", r.ID, r.Title); err != nil {
 		return nil, err
 	}
-	if newAssignee != nil && newAssignee.IsAgent() && !c.p.Member.IsAgent() {
-		var agentID string
-		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if person := c.asker(newAssignee); person != nil {
+		hosted, err := c.hosted()
+		if err != nil {
 			return nil, err
 		}
-		if agentID == newAssignee.ID {
-			if err := c.requestAgent("take_on", r.ID, nil); err != nil {
+		if hosted[newAssignee.ID] {
+			if err := c.requestAgent(agentRequest{kind: "take_on", task: r.ID, agent: newAssignee.ID, author: person, trigger: "assigned"}); err != nil {
 				return nil, err
 			}
 		}
@@ -1228,7 +1265,7 @@ func (r *taskRow) revertable() map[string]any {
 		}
 	}
 	return map[string]any{"title": r.Title, "status": r.Status, "priority": r.Priority, "assignee_id": r.AssigneeID,
-		"due": due, "labels": cleanLabels(r.Labels), "repeat": r.Repeat, "project_id": r.ProjectID}
+		"due": due, "labels": cleanLabels(r.Labels), "repeat": r.Repeat, "run_at": r.RunAt, "paused": r.Paused, "project_id": r.ProjectID}
 }
 
 type ClaimTaskIn struct {
@@ -1552,16 +1589,21 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 			return err
 		}
 	}
-	// A person talking to the workspace's own agent (by @mention, or on a task it owns) gets an answer
-	// from it in this chat, once this comment is committed.
+	// A person talking to an agent Handoff runs, the workspace's own or a persona (by @mention, or on a
+	// task it owns), gets an answer from it in this chat, once this comment is committed.
 	if !c.p.Member.IsAgent() {
-		var agentID string
-		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		hosted, err := c.hosted()
+		if err != nil {
 			return err
 		}
 		// The agent handed this back for the person's input: their answer hands it to the agent again.
-		resume := waitingOn != "" && waitingOn == c.p.Member.ID && c.members[agentID] != nil
+		var agentID string
+		if waitingOn == c.p.Member.ID {
+			if agentID, err = c.handedBackBy(taskID, hosted); err != nil {
+				return err
+			}
+		}
+		resume := agentID != ""
 		if resume {
 			if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET assignee_id = $2, waiting_on = NULL, updated_at = now() WHERE id = $1`, taskID, agentID); err != nil {
 				return err
@@ -1570,14 +1612,14 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 				return err
 			}
 		}
-		if a := c.members[agentID]; a != nil && (slices.Contains(mentioned, a) || assignee == agentID || resume) {
+		for _, id := range asked(hosted, mentioned, assignee, agentID) {
 			// Stored with the comment, so the request outlives a full queue or a restart.
-			if err := c.requestAgent("reply", taskID, &commentID); err != nil {
+			if err := c.requestAgent(agentRequest{kind: "reply", task: taskID, agent: id, author: c.p.Member, comment: &commentID}); err != nil {
 				return err
 			}
 		}
 		// Talking on the agent's own task may be worth remembering: capture the chat once it quiets.
-		if assignee == agentID || resume {
+		if hosted[assignee] || resume {
 			dueNow, err := enqueueCapture(c.ctx, c.tx, c.p.Org.ID, taskID, c.p.Member.ID)
 			if err != nil {
 				return err

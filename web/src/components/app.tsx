@@ -45,7 +45,7 @@ export function Avatar({ m, className }: { m: MemberRef; className?: string }) {
   const initials = m.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   return (
     <span title={m.name} className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold", m.kind === "agent" ? "bg-violet-100 text-violet-700" : "bg-foreground/10 text-foreground/80", className)}>
-      {m.kind === "agent" ? <Bot className="size-3.5" /> : initials}
+      {m.emoji ? <span aria-hidden className="text-[1.3em] leading-none">{m.emoji}</span> : m.kind === "agent" ? <Bot className="size-3.5" /> : initials}
     </span>
   );
 }
