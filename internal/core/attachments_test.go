@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/joalavedra/handoff/internal/core"
+	"github.com/joalavedra/handoff/internal/testutil"
 )
 
 const png = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -275,5 +276,32 @@ func TestFileLinksInPreviews(t *testing.T) {
 	e.say(t, admin, core.CommentIn{ID: task.ID, Body: "@bob ![shot.png](/api/files/1) and [plan.pdf](/api/files/2), see [docs](https://example.com)"})
 	if n := unread(t, e, bob); len(n.Notifications) != 1 || n.Notifications[0].Excerpt != "@bob shot.png and plan.pdf, see [docs](https://example.com)" {
 		t.Fatalf("inbox: %+v", n)
+	}
+}
+
+func TestReadPDF(t *testing.T) {
+	e := setup(t)
+	admin := e.org(t, "pdfs")
+	bob := e.person(t, admin, "Bob")
+	e.project(t, admin, "Board", "private")
+	on := core.FileParent{Task: e.create(t, admin, core.NewTask{Title: "Lease", Project: "Board"})[0].ID}
+	page := func(s string) string { return "BT /F1 12 Tf 72 720 Td (" + s + ") Tj ET" }
+	lease := e.mustAttach(t, admin, on, "lease.pdf", string(testutil.PDF(page("Notice period: 60 days"), page("Signed"))))
+	out, err := e.s.ReadAttachment(e.ctx, admin, core.AttachmentIDIn{ID: lease.ID})
+	if err != nil || out.Truncated || !strings.Contains(out.Text, "Notice period: 60 days") || !strings.Contains(out.Text, "Signed") {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if _, err := e.s.ReadAttachment(e.ctx, bob, core.AttachmentIDIn{ID: lease.ID}); !core.IsCode(err, core.ErrNotFound) {
+		t.Fatalf("bob read a private project's PDF: %v", err)
+	}
+	long := e.mustAttach(t, admin, on, "long.pdf", string(testutil.PDF(page(strings.Repeat("word ", 30000)))))
+	if out, err := e.s.ReadAttachment(e.ctx, admin, core.AttachmentIDIn{ID: long.ID}); err != nil || !out.Truncated || len(out.Text) > 100000 {
+		t.Fatalf("long: %d bytes, truncated %v, %v", len(out.Text), out.Truncated, err)
+	}
+	for name, data := range map[string]string{"scan.pdf": string(testutil.PDF("")), "broken.pdf": "%PDF-1.7\nnope"} {
+		f := e.mustAttach(t, admin, on, name, data)
+		if _, err := e.s.ReadAttachment(e.ctx, admin, core.AttachmentIDIn{ID: f.ID}); !core.IsCode(err, core.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

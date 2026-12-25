@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/joalavedra/handoff/internal/pdftext"
 )
 
 // Attachments are files on a task or a note. Whoever sees the task or note sees its files, and they
@@ -249,9 +251,21 @@ func (s *Service) ReadAttachment(ctx context.Context, p *Principal, in Attachmen
 	if err != nil {
 		return out, err
 	}
+	if f.ContentType == "application/pdf" {
+		text, more, err := pdftext.Extract(ctx, f.Data, readTextBytes)
+		switch {
+		case errors.Is(err, pdftext.ErrUnreadable), errors.Is(err, pdftext.ErrLocked), errors.Is(err, pdftext.ErrTooComplex):
+			return out, errf(ErrInvalid, "%s can't be read here: %s", f.Name, err)
+		case err != nil:
+			return out, err
+		case strings.TrimSpace(text) == "":
+			return out, errf(ErrInvalid, "%s has no text in it: it's probably a scan or pictures", f.Name)
+		}
+		return ReadAttachmentOut{Attachment: f.AttachmentOut, Text: strings.ReplaceAll(text, "\x00", ""), Truncated: more}, nil
+	}
 	// UTF-16 is text too, but not to whoever reads this.
 	if !strings.HasPrefix(f.ContentType, "text/") || bytes.IndexByte(f.Data, 0) >= 0 {
-		return out, errf(ErrInvalid, "%s isn't a text file (%s), so it can't be read here", f.Name, f.ContentType)
+		return out, errf(ErrInvalid, "%s isn't a text file or a PDF (%s), so it can't be read here", f.Name, f.ContentType)
 	}
 	out.Attachment = f.AttachmentOut
 	out.Truncated = len(f.Data) > readTextBytes
