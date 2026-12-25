@@ -1,0 +1,38 @@
+name: iOS
+on:
+  push:
+    branches: ["mobile-*"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Runner images change which phones they carry, so take the newest plain iPhone there is.
+      - name: Pick a simulator
+        run: |
+          xcodebuild -version
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | test("^iPhone [0-9]+$")) | {os: ($os | [scan("[0-9]+") | tonumber]), name, udid}] | sort_by(.os, .name) | last | .udid')
+          test -n "$id" && test "$id" != null
+          xcrun simctl boot "$id"
+          echo "SIM=$id" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build | tee build.log | grep -E '(error|warning):|BUILD' || { tail -60 build.log; exit 1; }
