@@ -144,27 +144,33 @@ func (s *Service) AddAttachment(ctx context.Context, p *Principal, in Upload) (A
 		if err != nil {
 			return err
 		}
-		// Uploads to a workspace take turns, so together they can't pass its total.
-		if _, err := c.tx.Exec(c.ctx, `SELECT pg_advisory_xact_lock(hashtextextended('attachments:' || $1, 0))`, p.Org.ID); err != nil {
-			return err
-		}
-		var used int64
-		if err := c.tx.QueryRow(c.ctx, `SELECT coalesce(sum(size), 0)::bigint FROM attachments WHERE org_id = $1 AND deleted_at IS NULL`, p.Org.ID).Scan(&used); err != nil {
-			return err
-		}
-		if used+int64(len(in.Data)) > maxWorkspaceBytes {
-			return errf(ErrTooLarge, "this workspace's files have reached their %d MB; delete some to make room", maxWorkspaceBytes>>20)
-		}
-		a := attachmentRow{name: name, contentType: kind, size: int64(len(in.Data)), createdBy: p.Member.ID}
-		if err := c.tx.QueryRow(c.ctx, `INSERT INTO attachments (org_id, task_id, note_id, name, content_type, size, data, created_by)
-			VALUES ($1, nullif($2, ''), nullif($3, ''), $4, $5, $6, $7, $8) RETURNING id::text, created_at`,
-			p.Org.ID, parent.Task, parent.Note, name, kind, a.size, in.Data, p.Member.ID).Scan(&a.id, &a.createdAt); err != nil {
-			return err
-		}
-		out = c.attachmentOut(a)
-		return c.fileEvent(parent.Task, note, "file_added", a.id, name)
+		out, err = c.addAttachment(parent, note, name, kind, in.Data)
+		return err
 	})
 	return out, err
+}
+
+// addAttachment stores a file whose name and kind were checked, if the workspace has room.
+func (c *call) addAttachment(parent FileParent, note *noteRow, name, kind string, data []byte) (AttachmentOut, error) {
+	var out AttachmentOut
+	// Uploads to a workspace take turns, so together they can't pass its total.
+	if _, err := c.tx.Exec(c.ctx, `SELECT pg_advisory_xact_lock(hashtextextended('attachments:' || $1, 0))`, c.p.Org.ID); err != nil {
+		return out, err
+	}
+	var used int64
+	if err := c.tx.QueryRow(c.ctx, `SELECT coalesce(sum(size), 0)::bigint FROM attachments WHERE org_id = $1 AND deleted_at IS NULL`, c.p.Org.ID).Scan(&used); err != nil {
+		return out, err
+	}
+	if used+int64(len(data)) > maxWorkspaceBytes {
+		return out, errf(ErrTooLarge, "this workspace's files have reached their %d MB; delete some to make room", maxWorkspaceBytes>>20)
+	}
+	a := attachmentRow{name: name, contentType: kind, size: int64(len(data)), createdBy: c.p.Member.ID}
+	if err := c.tx.QueryRow(c.ctx, `INSERT INTO attachments (org_id, task_id, note_id, name, content_type, size, data, created_by)
+		VALUES ($1, nullif($2, ''), nullif($3, ''), $4, $5, $6, $7, $8) RETURNING id::text, created_at`,
+		c.p.Org.ID, parent.Task, parent.Note, name, kind, a.size, data, c.p.Member.ID).Scan(&a.id, &a.createdAt); err != nil {
+		return out, err
+	}
+	return c.attachmentOut(a), c.fileEvent(parent.Task, note, "file_added", a.id, name)
 }
 
 // File is an attachment with its bytes.

@@ -336,7 +336,10 @@ func TestSourcePauseAndFailures(t *testing.T) {
 	w.connect("gmail")
 	src := w.set("email", "start")
 	w.mail("t1", "m1", "Ana <ana@x.test>", "call me", 1, "INBOX")
-	w.change(func() { w.say["call me"] = w.task("Call Ana", "Needs my reply"); w.down = true })
+	w.change(func() {
+		w.say["call me"] = w.task(strings.Repeat("Позвонить ", 40), "Needs my reply")
+		w.down = true
+	})
 	// The model is down: it says so, keeps its place, and the next read has it.
 	if src = w.set("email", "read"); src.LastError == "" || src.Added != 0 || src.State != "on" {
 		t.Fatalf("model down: %+v", src)

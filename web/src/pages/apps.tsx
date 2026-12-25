@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { api } from "../lib";
 import { Card, Empty, ErrorText } from "../components/app";
+import { MailAddress } from "../components/mail-address";
 import { Sources } from "../components/sources";
 import { ConfirmButton, IconTile, SettingsSection, StatusDot } from "../components/settings";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function AppsPage() {
     <>
       <SettingsHeader active="apps" />
       {q.data?.enabled && <Sources connected={connected.map((a) => a.name)} />}
+      <MailAddress />
       <SettingsSection title="Your apps" description="Connect your own accounts so the assistant can use them when you ask: your email, calendar, files and messages. Only your requests use them. It reads on its own, but anything it would send, post or create waits as a card until you tap Send.">
         <ErrorText error={q.error} />
         {q.data && !q.data.enabled && (

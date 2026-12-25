@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	apex.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"apex": true, "base_host": s.Cfg.BaseHost(), "signup": s.Cfg.AllowSignup})
 	})
+	apex.HandleFunc("POST /api/mail/inbound", s.mailInbound)
 	apex.HandleFunc("GET /auth/google/callback", s.googleCallback)
 	apex.HandleFunc("GET /llms.txt", s.llms)
 	apex.HandleFunc("GET /llms-full.txt", s.llmsFull)
@@ -93,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("GET /api/image", s.blockImage)
 	org.HandleFunc("POST /api/uploads", s.upload)
 	org.HandleFunc("GET /api/files/{id}", s.file)
+	org.HandleFunc("POST /api/mail/inbound", s.mailInbound)
 	org.HandleFunc("GET /api/oauth/request/{id}", s.oauthRequest)
 	org.HandleFunc("POST /api/oauth/consent", s.consent)
 	org.HandleFunc("GET /api/agents/{id}/keys", s.listKeys)

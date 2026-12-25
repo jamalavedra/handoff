@@ -38,6 +38,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Connections** to remote MCP servers give it tools: a free web search in one click, or your own servers with OAuth sign-in. Read-only tools are on by default; destructive ones can't be switched on.
 - **Blocks** let it show **images** and **maps** under its messages. The server checks what's shown: a picture is the cited page's own image, served through this server; places are located with OpenStreetMap. Each block kind is a small plugin (`internal/core/blocks.go` and `web/src/blocks/`).
 - **Lists that fill themselves**: in Settings → Apps, one click turns a person's own email, meeting notes or messages into a private project that only they see, not even admins: a board of what needs their reply, what they wait on and what's important. It reads every half hour with the background model, quotes and links each source, closes what they answered elsewhere, and follows the notes they write in the project.
+- **Mail to Handoff**: each person can have a secret address; a mail they forward to it becomes a task only they see, with its text and attachments. They choose who else may write to it, and can replace it at any time.
 - Everyone also gets a private **assistant** (⌘J) that acts as that agent for them and can only see and change what they can.
 
 **For agents and admins**
@@ -92,6 +93,7 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 | `HANDOFF_GOOGLE_CLIENT_ID`, `HANDOFF_GOOGLE_CLIENT_SECRET` | Optional Google sign-in; redirect URI `<HANDOFF_BASE_URL>/auth/google/callback`. |
 | `HANDOFF_COMPOSIO_API_KEY` | Optional [Composio](https://composio.dev) project key. Turns on Settings → Apps, where each person connects their own Gmail, Google Calendar, Drive, Slack, GitHub, Notion or Linear. The agent reads them when it works for that person; anything it would send, post or create (an email, a message, an event, an issue) waits as a card until that person taps to approve it, and they can rewrite its words on the card first. |
 | `HANDOFF_COMPOSIO_X_AUTH_CONFIG` | Optional. The id of a Composio auth config for X, made with your own X developer app (Composio has no shared one). Adds X to Settings → Apps: reading mentions and profiles, and posts and direct messages on approval. |
+| `HANDOFF_MAIL_DOMAIN`, `HANDOFF_MAIL_SECRET` | Optional, both or neither. Turn on mail to Handoff: the domain people's addresses are at, and the secret your mail provider signs with when it posts to `<HANDOFF_BASE_URL>/api/mail/inbound`. See [docs/inbound-mail.md](docs/inbound-mail.md). |
 | `HANDOFF_GEOCODER_URL` | Nominatim-compatible geocoder for map and route blocks (default: OpenStreetMap's). |
 | `HANDOFF_ROUTER_URL` | OSRM router for route blocks, with `/routed-foot`, `/routed-bike` and `/routed-car` profiles (default: `https://routing.openstreetmap.de`). Point both at your own servers to keep places in-house. |
 | `HANDOFF_DEV` | Shows sign-in links on screen. Never in production. |

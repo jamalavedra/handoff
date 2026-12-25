@@ -178,6 +178,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "disconnect_app", Destructive: true, Description: "Disconnect one of your own apps; your assistant stops reading it."}, s.DisconnectApp),
 		def(Tool{Name: "list_sources", ReadOnly: true, Description: "Your lists that fill themselves from your own email, meeting notes and messages: which are on, when each last ran and why it failed."}, s.ListSources),
 		def(Tool{Name: "set_source", Description: "Start, pause, read now or stop one of your lists that fill themselves."}, s.SetSource),
+		def(Tool{Name: "get_mail_address", ReadOnly: true, Description: "Your own secret address: a mail you forward to it becomes a task only you see."}, s.GetMailAddress),
+		def(Tool{Name: "set_mail_address", Description: "Turn your mail address on or off, replace it, or say who else may write to it."}, s.SetMailAddress),
 		def(Tool{Name: "get_app_action", ReadOnly: true, Description: "An action the assistant prepared in someone's app (an email, a post…), as its card shows it."}, s.GetAppAction),
 		def(Tool{Name: "decide_app_action", Description: "Send or cancel an action the assistant prepared in one of your own apps. edits changes its words first: what is sent is what is saved."}, s.DecideAppAction),
 		def(Tool{Name: "get_triage", ReadOnly: true, Description: "Admins: which agent and model triage new tasks."}, s.GetTriage),

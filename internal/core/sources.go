@@ -562,7 +562,7 @@ func (r *sourceRun) keepOne(c *call, it *sourceItem, tasks []sourceTask, sure bo
 // keepAll adds a page's new tasks. Each leaves a row of its own, so it's never added again.
 func (r *sourceRun) keepAll(c *call, it *sourceItem, tasks []sourceTask) (added int, err error) {
 	for _, t := range tasks[:min(len(tasks), 20)] {
-		key := it.key + "#" + clip(normFact(t.Title), 200)
+		key := it.key + "#" + clip(normFact(cleanText(t.Title)), 200)
 		if _, done := r.known[key]; done || slices.ContainsFunc(it.already, func(a string) bool { return normFact(a) == normFact(t.Title) }) {
 			continue
 		}
@@ -597,11 +597,14 @@ func (r *sourceRun) seen(c *call, key, stamp, task string) error {
 	return err
 }
 
+// titleFrom makes a task's title of outside text: one line, within what a title can hold (300 bytes).
+func titleFrom(s string) string { return clipBytes(oneLine(cleanText(s)), 300) }
+
 // add creates a task from what the model said, with the words it came from and a link to them.
 func (r *sourceRun) add(c *call, it *sourceItem, t sourceTask) (string, error) {
-	nt := NewTask{Title: clip(oneLine(t.Title), 200), Project: r.project, Assignee: r.p.Member.ID, Body: it.body(t.Quote)}
+	nt := NewTask{Title: titleFrom(t.Title), Project: r.project, Assignee: r.p.Member.ID, Body: it.body(t.Quote)}
 	if nt.Title == "" {
-		nt.Title = clip(oneLine(it.title), 200)
+		nt.Title = titleFrom(it.title)
 	}
 	if nt.Title == "" {
 		nt.Title = "Look at this in " + it.app
@@ -619,7 +622,7 @@ func (r *sourceRun) add(c *call, it *sourceItem, t sourceTask) (string, error) {
 }
 
 // noLinks keeps quoted text from turning into a link or a picture: a task's text is Markdown.
-var noLinks = strings.NewReplacer("](", "] (", "][", "] [", "![", "! [", "<", "‹", ">", "›")
+var noLinks = strings.NewReplacer("\x00", "", "](", "] (", "][", "] [", "![", "! [", "<", "‹", ">", "›")
 
 func (it *sourceItem) body(quote string) string {
 	quote = strings.Trim(oneLine(quote), `"“”`)
