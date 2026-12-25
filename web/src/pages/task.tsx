@@ -4,6 +4,7 @@ import { useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react
 import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, X } from "lucide-react";
 import { TaskLink } from "../components/tasklink";
 import { TaskText, Todos } from "../components/todos";
+import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ago, api, cn, type Event, type Member, type MemberRef, type Project, type Task, statusLabel } from "../lib";
 import { agentOnIt, dueLabel, isoDate, repeatLabel } from "../quickadd";
@@ -327,6 +328,8 @@ function TaskView({ id }: { id: string }) {
         <TitleEditor t={t} disabled={locked} onSave={(title) => update.mutate({ title })} />
       </div>
 
+
+      <TaskProperties task={t} properties={projects.data?.projects.find((p) => p.id === t.project_id)?.properties} disabled={locked} onChange={(props) => update.mutate({ props })} />
 
       {t.claimed_by && !closed && (
         <div className={cn("mb-5 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm", t.claimed_by.kind === "agent" ? "bg-violet-50 text-violet-900" : "bg-amber-50 text-amber-900")}>

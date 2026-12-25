@@ -206,15 +206,6 @@ export function groupByDue<T extends { due?: string }>(tasks: T[], now: Date = n
   return sections.filter((s) => s.tasks.length > 0);
 }
 
-export type BoardColumn = "todo" | "working" | "done";
-
-// boardColumn: closed tasks are Done; started or claimed ones are Working; the rest are To do.
-export function boardColumn(t: { status: string; claimed_by?: unknown }): BoardColumn {
-  if (t.status === "done" || t.status === "cancelled") return "done";
-  if (t.status === "in_progress" || t.claimed_by) return "working";
-  return "todo";
-}
-
 // agentOnIt: an agent is working on an open task right now: triaging it, holding its claim, or
 // typing in its chat (`here` is the task's live presence, known only on the task page).
 // Nothing works on a trashed task: triage skips it, even if it was still pending.

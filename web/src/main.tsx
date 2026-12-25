@@ -396,7 +396,7 @@ function MoreContent({ onNavigate }: { onNavigate?: () => void }) {
 
 const root = createRootRoute({
   component: Shell,
-  validateSearch: (s: Record<string, unknown>): { task?: string; tab?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { task?: string; tab?: string; view?: string; filter?: unknown } => ({
     ...s,
     task: typeof s.task === "string" && s.task ? s.task : undefined,
     tab: typeof s.tab === "string" && s.tab ? s.tab : undefined,

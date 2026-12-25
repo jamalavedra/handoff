@@ -1,6 +1,6 @@
 // The ⌘Z / ⇧⌘Z history of this tab's own changes: what was done, newest last, and what was undone.
 
-import type { Task } from "./lib";
+import type { PropValue, Task } from "./lib";
 
 // canRedo says which undone changes ⇧⌘Z can bring back; the others are gone once undone.
 export function createHistory<S>(limit = 50, canRedo: (s: S) => boolean = () => true) {
@@ -29,7 +29,9 @@ export function createHistory<S>(limit = 50, canRedo: (s: S) => boolean = () => 
   };
 }
 
-export type TaskPatch = Record<string, unknown>;
+export type TaskPatch = Record<string, unknown> & { props?: Record<string, unknown> };
+
+const stored = (v?: PropValue) => (v === undefined ? null : typeof v === "object" && !Array.isArray(v) ? v.id : v);
 
 // inversePatch is the update_task input that puts back what `patch` changes on `t`.
 export function inversePatch(t: Task, patch: TaskPatch): TaskPatch {
@@ -38,9 +40,10 @@ export function inversePatch(t: Task, patch: TaskPatch): TaskPatch {
     labels: t.labels, repeat: t.repeat ?? "", project: t.project_id,
   };
   const back = Object.fromEntries(Object.keys(patch).filter((k) => k in was).map((k) => [k, was[k]]));
+  if (patch.props) back.props = Object.fromEntries(Object.keys(patch.props).map((k) => [k, stored(t.props?.[k])]));
   return "body" in patch ? { ...back, body: t.body ?? "", body_mode: "replace", confirm: true } : back;
 }
 
 // changedText names what a patch changes, for the undo history.
 export const changedText = (patch: TaskPatch) =>
-  `Changed ${Object.keys(patch).filter((k) => k !== "body_mode" && k !== "confirm").map((k) => (k === "body" ? "text" : k)).join(", ")}`;
+  `Changed ${Object.keys(patch).filter((k) => k !== "body_mode" && k !== "confirm").flatMap((k) => (k === "body" ? "text" : k === "props" ? Object.keys(patch.props!) : k)).join(", ")}`;

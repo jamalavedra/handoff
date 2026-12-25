@@ -39,15 +39,22 @@ function show(key: string, v: unknown, names?: Names): string {
   return s.length > 40 ? `${s.slice(0, 39)}…` : s;
 }
 
+// The project's own properties an update changed, with their raw old and new values.
+type PropChange = { name: string; type: string; from: unknown; to: unknown };
+
 export type Change = { key: string; field: string; from: string; to: string };
 
 // changes is what an update changed, from what to what.
 export function changes(e: Event, names?: Names): Change[] {
   const d = e.data;
   if (e.kind !== "updated") return [];
-  return Object.entries(fields).filter(([k]) => `from_${k}` in d && k in d).map(([k, f]) => ({
+  const props = ((d.props as PropChange[] | undefined) ?? []).map((p) => {
+    const read = (v: unknown) => show(p.type === "person" ? "assignee_id" : "props", v, names);
+    return { key: "props", field: p.name, from: read(p.from), to: read(p.to) };
+  });
+  return [...Object.entries(fields).filter(([k]) => `from_${k}` in d && k in d).map(([k, f]) => ({
     key: k, field: f.name, from: show(k, d[`from_${k}`], names), to: f.shown && typeof d[f.shown] === "string" ? String(d[f.shown]) : show(k, d[k], names),
-  }));
+  })), ...props];
 }
 
 // revertable: revert_change can undo this event (unless something changed it again since).
@@ -75,11 +82,11 @@ export function eventDetail(e: Event, names?: Names): string {
     case "closed": return `${d.status}${d.reason ? `: ${d.reason}` : ""}`;
     case "updated": {
       const ch = changes(e, names);
-      const covered = new Set(ch.flatMap((c) => [c.key, fields[c.key].shown ?? c.key]));
+      const covered = new Set(ch.flatMap((c) => [c.key, fields[c.key]?.shown ?? c.key]));
       const rest = Object.keys(d).filter((k) => !quiet.has(k) && !k.startsWith("from_") && !covered.has(k)).map((k) => (k === "body" ? "text" : k));
       return [...ch.map((c) => `${c.field} ${c.from} → ${c.to}`), ...rest].join(", ");
     }
-    case "reverted": return ((d.fields as string[] | undefined) ?? []).map((k) => fields[k]?.name ?? k).join(", ");
+    case "reverted": return ((d.fields as string[] | undefined) ?? []).map((k) => (k === "props" ? "properties" : fields[k]?.name ?? k)).join(", ");
     // A note's events always carry its title; it only changed when from_title is there.
     case "note_updated": return [...("from_title" in d ? ["title"] : []), ...("body" in d ? ["text"] : [])].join(", ");
     case "commented": return String(d.excerpt ?? "");
