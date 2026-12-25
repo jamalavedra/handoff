@@ -12,9 +12,10 @@ import (
 
 type NotificationOut struct {
 	ID        int64      `json:"id"`
-	Kind      string     `json:"kind" jsonschema:"mention, assigned, approval, due (agents) or agent_done (the workspace's agent finished what you asked)"`
-	TaskID    string     `json:"task_id"`
-	TaskTitle string     `json:"task_title"`
+	Kind      string     `json:"kind" jsonschema:"mention, assigned, approval, due (agents), agent_done (the workspace's agent finished what you asked) or followed (a change to something you follow)"`
+	TaskID    string     `json:"task_id" jsonschema:"empty when it's about a note"`
+	NoteID    string     `json:"note_id,omitempty"`
+	TaskTitle string     `json:"task_title" jsonschema:"the title of the task or note"`
 	Actor     *MemberRef `json:"actor"`
 	Excerpt   string     `json:"excerpt,omitempty"`
 	Read      bool       `json:"read"`
@@ -101,9 +102,10 @@ func (c *call) mentioned(body string) []*Member {
 	return out
 }
 
-// visibleNotifications limits a member's notifications to live tasks they can still see.
-const visibleNotifications = `FROM notifications n JOIN tasks t ON t.org_id = n.org_id AND t.id = n.task_id
-	WHERE n.member_id = $1 AND t.deleted_at IS NULL AND t.project_id = ANY($2::uuid[])`
+// visibleNotifications limits a member's notifications to live tasks and notes they can still see.
+const visibleNotifications = `FROM notifications n LEFT JOIN tasks t ON t.org_id = n.org_id AND t.id = n.task_id
+	LEFT JOIN notes o ON o.org_id = n.org_id AND o.id = n.note_id
+	WHERE n.member_id = $1 AND coalesce(t.deleted_at, o.deleted_at) IS NULL AND coalesce(t.project_id, o.project_id) = ANY($2::uuid[])`
 
 func (c *call) unreadCount() (int, error) {
 	var n int
@@ -130,7 +132,7 @@ func (s *Service) Inbox(ctx context.Context, p *Principal, in InboxIn) (InboxOut
 		if in.Unread {
 			cond = " AND n.read_at IS NULL"
 		}
-		rows, err := c.tx.Query(c.ctx, `SELECT n.id, n.kind, n.task_id, t.title, n.actor_id::text, n.excerpt, n.read_at IS NOT NULL, n.created_at
+		rows, err := c.tx.Query(c.ctx, `SELECT n.id, n.kind, coalesce(n.task_id, ''), coalesce(n.note_id, ''), coalesce(t.title, o.title), n.actor_id::text, n.excerpt, n.read_at IS NOT NULL, n.created_at
 			`+visibleNotifications+cond+`
 			AND (n.read_at IS NULL OR n.id IN (SELECT n.id `+visibleNotifications+cond+` AND n.read_at IS NOT NULL ORDER BY n.id DESC LIMIT $3))
 			ORDER BY n.id DESC LIMIT 200`, p.Member.ID, c.visible, clampLimit(in.Limit, 50, 200))
@@ -142,7 +144,7 @@ func (s *Service) Inbox(ctx context.Context, p *Principal, in InboxIn) (InboxOut
 			var n NotificationOut
 			var actor string
 			var at time.Time
-			if err := rows.Scan(&n.ID, &n.Kind, &n.TaskID, &n.TaskTitle, &actor, &n.Excerpt, &n.Read, &at); err != nil {
+			if err := rows.Scan(&n.ID, &n.Kind, &n.TaskID, &n.NoteID, &n.TaskTitle, &actor, &n.Excerpt, &n.Read, &at); err != nil {
 				return err
 			}
 			n.Actor, n.At = c.ref(actor), ts(&at)
@@ -160,6 +162,7 @@ func (s *Service) Inbox(ctx context.Context, p *Principal, in InboxIn) (InboxOut
 type MarkReadIn struct {
 	IDs  []int64 `json:"ids,omitempty" jsonschema:"notification ids from inbox"`
 	Task string  `json:"task,omitempty" jsonschema:"mark this task's mentions and assignments read (approval requests stay until decided)"`
+	Note string  `json:"note,omitempty" jsonschema:"mark this note's notifications read"`
 	All  bool    `json:"all,omitempty" jsonschema:"mark every notification read"`
 }
 
@@ -170,8 +173,8 @@ type MarkReadOut struct {
 func (s *Service) MarkRead(ctx context.Context, p *Principal, in MarkReadIn) (MarkReadOut, error) {
 	var out MarkReadOut
 	err := s.run(ctx, p, func(c *call) error {
-		if !in.All && len(in.IDs) == 0 && in.Task == "" {
-			return errf(ErrInvalid, "pass ids, task or all=true")
+		if !in.All && len(in.IDs) == 0 && in.Task == "" && in.Note == "" {
+			return errf(ErrInvalid, "pass ids, task, note or all=true")
 		}
 		q := `UPDATE notifications SET read_at = now() WHERE member_id = $1 AND read_at IS NULL`
 		args := []any{p.Member.ID}
@@ -182,6 +185,10 @@ func (s *Service) MarkRead(ctx context.Context, p *Principal, in MarkReadIn) (Ma
 		if !in.All && in.Task != "" {
 			args = append(args, in.Task)
 			q += fmt.Sprintf(` AND task_id = $%d AND kind <> 'approval'`, len(args))
+		}
+		if !in.All && in.Note != "" {
+			args = append(args, in.Note)
+			q += fmt.Sprintf(` AND note_id = $%d`, len(args))
 		}
 		if _, err := c.tx.Exec(c.ctx, q, args...); err != nil {
 			return err

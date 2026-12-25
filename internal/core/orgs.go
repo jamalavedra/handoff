@@ -50,6 +50,14 @@ func (s *Service) OrgByID(ctx context.Context, id string) (*Org, error) {
 	return scanOrg(s.DB.Pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1`, id))
 }
 
+// OrgURL is where people open a workspace: its own domain if it has one.
+func (s *Service) OrgURL(o *Org) string {
+	if o.CustomDomain != "" {
+		return s.Cfg.URLForHost(o.CustomDomain)
+	}
+	return s.Cfg.OrgURL(o.Slug)
+}
+
 // Reserved slugs can't be taken by a workspace.
 var reserved = []string{"www", "app", "api", "admin", "mail", "auth", "login", "signup", "static", "docs", "status", "mcp"}
 

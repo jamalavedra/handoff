@@ -1240,10 +1240,10 @@ func (s *Service) handBack(ctx context.Context, agent *Principal, task string, p
 		if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET assignee_id = $2, waiting_on = $2, updated_at = now() WHERE id = $1`, task, person.ID); err != nil {
 			return err
 		}
-		if err := c.event(task, "updated", map[string]any{"assignee": person.Name, "waiting_on": person.Name}); err != nil {
+		if err := c.notify(person, "assigned", task, title); err != nil {
 			return err
 		}
-		return c.notify(person, "assigned", task, title)
+		return c.event(task, "updated", map[string]any{"assignee": person.Name, "waiting_on": person.Name})
 	})
 }
 

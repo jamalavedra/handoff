@@ -113,7 +113,8 @@ const agentNote = `coalesce((SELECT left(cm.body, 200) FROM comments cm
 const unseen = `EXISTS (SELECT 1 FROM events e WHERE e.org_id = t.org_id AND e.task_id = t.id
 	AND e.actor_id::text <> current_setting('app.member_id', true) AND e.created_at > coalesce(
 		(SELECT s.seen_at FROM task_seen s WHERE s.org_id = t.org_id AND s.task_id = t.id AND s.member_id::text = current_setting('app.member_id', true)),
-		(SELECT m.seen_baseline FROM members m WHERE m.org_id = t.org_id AND m.id::text = current_setting('app.member_id', true))))`
+		(SELECT m.seen_baseline FROM members m WHERE m.org_id = t.org_id AND m.id::text = current_setting('app.member_id', true))))
+	AND NOT ` + muted
 
 // readyCond matches tasks someone can start now.
 const readyCond = `t.deleted_at IS NULL

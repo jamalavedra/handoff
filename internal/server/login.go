@@ -35,10 +35,7 @@ func (s *Server) sendLoginLink(r *http.Request, org *core.Org, email, name, next
 	if err != nil {
 		return "", err
 	}
-	link := s.Cfg.OrgURL(org.Slug) + "/auth/verify?token=" + url.QueryEscape(tok)
-	if org.CustomDomain != "" {
-		link = s.Cfg.URLForHost(org.CustomDomain) + "/auth/verify?token=" + url.QueryEscape(tok)
-	}
+	link := s.Svc.OrgURL(org) + "/auth/verify?token=" + url.QueryEscape(tok)
 	body := fmt.Sprintf("Sign in to %s on Handoff:\n\n%s\n\nThe link works once and expires in 15 minutes. If you didn't ask for it, ignore this email.\n", org.Name, link)
 	if err := s.Mail.Send(email, "Sign in to "+org.Name+" on Handoff", body); err != nil {
 		return "", err
@@ -225,11 +222,7 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("internal error", err)
 		return
 	}
-	host := s.Cfg.OrgURL(org.Slug)
-	if org.CustomDomain != "" {
-		host = s.Cfg.URLForHost(org.CustomDomain)
-	}
-	http.Redirect(w, r, host+"/auth/verify?token="+url.QueryEscape(tok), http.StatusSeeOther)
+	http.Redirect(w, r, s.Svc.OrgURL(org)+"/auth/verify?token="+url.QueryEscape(tok), http.StatusSeeOther)
 }
 
 func (s *Server) googleUser(r *http.Request, code string) (email, name string, err error) {

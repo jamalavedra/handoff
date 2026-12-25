@@ -56,6 +56,11 @@ END $$;
 ALTER TABLE notifications DROP CONSTRAINT notifications_kind_check;
 ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('mention', 'assigned', 'approval', 'due', 'agent_done', 'followed'));
 
+-- A notification can be about a note instead of a task.
+ALTER TABLE notifications ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE notifications ADD COLUMN note_id text;
+ALTER TABLE notifications ADD CONSTRAINT notifications_about CHECK (num_nonnulls(task_id, note_id) = 1);
+
 -- push_after: a push is still to be sent, not before this. A worker moves it on while it sends, so a
 -- crash only delays it, and clears it when done.
 ALTER TABLE notifications ADD COLUMN push_after timestamptz;

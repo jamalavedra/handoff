@@ -114,6 +114,7 @@ type NotificationSettings struct {
 	QuietTo   string          `json:"quiet_to"`
 	Timezone  string          `json:"timezone"`
 	Devices   int             `json:"devices" jsonschema:"phones you get push on"`
+	Digest    bool            `json:"digest" jsonschema:"one email a day with what is unread"`
 	Available bool            `json:"push_available" jsonschema:"this server can send push notifications"`
 }
 
@@ -123,8 +124,8 @@ func (c *call) notificationSettings(m *Member) (NotificationSettings, error) {
 		out.Timezone = "UTC"
 	}
 	var off []string
-	err := c.tx.QueryRow(c.ctx, `SELECT push_off, quiet_from, quiet_to FROM notification_settings WHERE member_id = $1`, m.ID).
-		Scan(&off, &out.QuietFrom, &out.QuietTo)
+	err := c.tx.QueryRow(c.ctx, `SELECT push_off, quiet_from, quiet_to, digest FROM notification_settings WHERE member_id = $1`, m.ID).
+		Scan(&off, &out.QuietFrom, &out.QuietTo, &out.Digest)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return out, err
 	}
@@ -147,6 +148,7 @@ type SetNotificationSettingsIn struct {
 	Push      map[string]bool `json:"push,omitempty" jsonschema:"kinds to turn on or off; the ones left out stay as they are"`
 	QuietFrom *string         `json:"quiet_from,omitempty" jsonschema:"HH:MM; empty, with quiet_to, for no quiet hours"`
 	QuietTo   *string         `json:"quiet_to,omitempty"`
+	Digest    *bool           `json:"digest,omitempty" jsonschema:"one email a day, in the morning, with what is unread"`
 }
 
 // SetNotificationSettings changes the caller's own settings, only what's given.
@@ -180,8 +182,9 @@ func (s *Service) SetNotificationSettings(ctx context.Context, p *Principal, in 
 		if (from == "") != (to == "") || from != "" && (!clockTime.MatchString(from) || !clockTime.MatchString(to) || from == to) {
 			return errf(ErrInvalid, "quiet hours need a start and a different end, like 22:00 and 08:00")
 		}
-		if _, err := c.tx.Exec(c.ctx, `UPDATE notification_settings SET push_off = $2, quiet_from = $3, quiet_to = $4 WHERE member_id = $1`,
-			p.Member.ID, nonNil(off), from, to); err != nil {
+		if _, err := c.tx.Exec(c.ctx, `UPDATE notification_settings SET push_off = $2, quiet_from = $3, quiet_to = $4,
+			digest_at = CASE WHEN $5 AND NOT digest THEN now() ELSE digest_at END, digest = coalesce($5, digest) WHERE member_id = $1`,
+			p.Member.ID, nonNil(off), from, to, in.Digest); err != nil {
 			return err
 		}
 		var err error

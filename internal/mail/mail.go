@@ -4,6 +4,7 @@ package mail
 import (
 	"fmt"
 	"log/slog"
+	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -19,7 +20,8 @@ type Mailer struct {
 
 func (m *Mailer) Enabled() bool { return m.URL != "" }
 
-func (m *Mailer) Send(to, subject, body string) error {
+// Send sends a plain-text email. headers are extra ones, whole ("Name: value").
+func (m *Mailer) Send(to, subject, body string, headers ...string) error {
 	if !m.Enabled() {
 		slog.Info("mail (SMTP not configured, logging instead)", "to", to, "subject", subject, "body", body)
 		return nil
@@ -42,14 +44,13 @@ func (m *Mailer) Send(to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("HANDOFF_MAIL_FROM: %w", err)
 	}
-	msg := strings.Join([]string{
+	msg := strings.Join(append([]string{
 		"From: " + from.String(),
 		"To: " + to,
-		"Subject: " + subject,
+		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
 		"Date: " + time.Now().Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=utf-8",
-		"", body,
-	}, "\r\n")
+	}, append(headers, "", body)...), "\r\n")
 	return smtp.SendMail(net.JoinHostPort(host, port), a, from.Address, []string{to}, []byte(msg))
 }

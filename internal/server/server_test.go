@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/joalavedra/handoff/internal/config"
@@ -403,5 +404,16 @@ func TestLoginLinksPerEmailCapped(t *testing.T) {
 	}
 	if last["sent"] != true || last["dev_link"] != nil {
 		t.Fatalf("sixth link in 15 minutes: %v", last)
+	}
+}
+
+// inOrg runs one statement in a workspace, for what a test can't reach over HTTP.
+func (f *fixture) inOrg(org, sql string, args ...any) {
+	f.t.Helper()
+	if err := f.svc.DB.InOrg(f.t.Context(), org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.t.Context(), sql, args...)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
 	}
 }

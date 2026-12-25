@@ -89,10 +89,13 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	mailer := &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}
+	svc.SendMail = mailer.Send
 	go svc.RunTriage(ctx)
 	go svc.RunWebhooks(ctx)
 	go svc.RunPush(ctx)
-	srv := server.New(cfg, svc, &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}, static, version)
+	go svc.RunDigests(ctx)
+	srv := server.New(cfg, svc, mailer, static, version)
 	hs := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

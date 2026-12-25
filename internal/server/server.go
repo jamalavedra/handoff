@@ -86,6 +86,8 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("GET /api/app/push", s.appPush)
 	org.HandleFunc("GET /auth/verify", s.verifyPage)
 	org.HandleFunc("POST /auth/verify", s.verify)
+	org.HandleFunc("GET /unsubscribe", s.unsubscribePage)
+	org.HandleFunc("POST /unsubscribe", s.unsubscribe)
 	org.HandleFunc("GET /auth/google", s.googleStart)
 	org.HandleFunc("POST /api/logout", s.logout)
 	org.HandleFunc("GET /api/me", s.me)

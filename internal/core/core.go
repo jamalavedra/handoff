@@ -166,6 +166,8 @@ type Service struct {
 	Cfg *config.Config
 	// OutboundHTTP, when set, replaces the client for triage models and agent webhooks (tests).
 	OutboundHTTP *http.Client
+	// SendMail sends an email; nil sends none.
+	SendMail func(to, subject, body string, headers ...string) error
 	// OnProgress, when set, also gets every progress payload the agent publishes (tests).
 	OnProgress func(payload []byte)
 	triageJobs chan triageJob
@@ -347,7 +349,10 @@ func (c *call) eventID(taskID, kind string, data map[string]any) (int64, error) 
 	var id int64
 	err := c.tx.QueryRow(c.ctx, `INSERT INTO events (org_id, task_id, actor_id, on_behalf_of, via, kind, data)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, c.p.Org.ID, tid, c.p.Member.ID, c.p.onBehalfOf(), c.p.Via, kind, b).Scan(&id)
-	return id, err
+	if err != nil {
+		return id, err
+	}
+	return id, c.tellFollowers(taskID, kind, data)
 }
 
 // MemberRef is how other members appear in outputs.
