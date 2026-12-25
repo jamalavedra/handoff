@@ -37,6 +37,10 @@ type Config struct {
 	// needs: Composio has no shared one for it. Without it, X isn't offered.
 	ComposioXAuthConfig string
 
+	// Push notifications for the phone apps; each is off when nil.
+	APNS *APNS
+	FCM  *FCM
+
 	Secret []byte
 }
 
@@ -74,6 +78,12 @@ func Load() (*Config, error) {
 	}
 	if c.SingleOrgName == "" {
 		c.SingleOrgName = c.SingleOrg
+	}
+	if c.APNS, err = loadAPNS(); err != nil {
+		return nil, err
+	}
+	if c.FCM, err = loadFCM(); err != nil {
+		return nil, err
 	}
 	c.AllowSignup = c.SingleOrg == ""
 	if v, ok := os.LookupEnv("HANDOFF_ALLOW_SIGNUP"); ok {

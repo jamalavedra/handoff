@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("POST /api/login", s.login)
 	org.HandleFunc("POST /api/app/code", s.appCode)
 	org.HandleFunc("POST /api/app/redeem", s.appRedeem)
+	org.HandleFunc("GET /api/app/push", s.appPush)
 	org.HandleFunc("GET /auth/verify", s.verifyPage)
 	org.HandleFunc("POST /auth/verify", s.verify)
 	org.HandleFunc("GET /auth/google", s.googleStart)

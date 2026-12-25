@@ -64,3 +64,13 @@ func (s *Server) appRedeem(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"token": tok,
 		"member": map[string]any{"id": p.Member.ID, "name": p.Member.Name, "email": p.Member.Email}})
 }
+
+// appPush is what the phone apps need to turn push on: the values Android starts Firebase from (they
+// ship in every app that uses it, so they aren't secret), and whether Apple's service is set up.
+func (s *Server) appPush(w http.ResponseWriter, _ *http.Request) {
+	out := map[string]any{"fcm": nil, "apns": s.Cfg.APNS != nil}
+	if f := s.Cfg.FCM; f != nil {
+		out["fcm"] = map[string]string{"project_id": f.ProjectID, "app_id": f.AppID, "api_key": f.APIKey, "sender_id": f.SenderID}
+	}
+	writeJSON(w, 200, out)
+}

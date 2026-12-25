@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/joalavedra/handoff/internal/config"
 )
 
 var appCodeRe = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`)
@@ -156,5 +159,21 @@ func TestAppCodeThrottled(t *testing.T) {
 		if i == 10 && code != 429 {
 			t.Fatalf("issue %d not throttled: %d", i, code)
 		}
+	}
+}
+
+func TestAppPush(t *testing.T) {
+	f := setup(t)
+	acme := f.signup("acme")
+	code, out := f.do("GET", acme+"/api/app/push", nil, nil)
+	if fcm, there := out["fcm"]; code != 200 || !there || fcm != nil || out["apns"] != false {
+		t.Fatalf("off: %d %v", code, out)
+	}
+	f.svc.Cfg.APNS = &config.APNS{}
+	f.svc.Cfg.FCM = &config.FCM{ProjectID: "demo", AppID: "1:2:android:3", APIKey: "AIza", SenderID: "2", Email: "secret@demo.test"}
+	_, out = f.do("GET", acme+"/api/app/push", nil, nil)
+	want := map[string]any{"project_id": "demo", "app_id": "1:2:android:3", "api_key": "AIza", "sender_id": "2"}
+	if !reflect.DeepEqual(out, map[string]any{"apns": true, "fcm": want}) {
+		t.Fatalf("on: %v", out)
 	}
 }

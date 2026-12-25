@@ -548,8 +548,10 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET status = 'revoked' WHERE id = $1`, m.ID); err != nil {
 				return err
 			}
-			if _, err := c.tx.Exec(c.ctx, `DELETE FROM sessions WHERE member_id = $1`, m.ID); err != nil {
-				return err
+			for _, t := range []string{"sessions", "devices"} {
+				if _, err := c.tx.Exec(c.ctx, `DELETE FROM `+t+` WHERE member_id = $1`, m.ID); err != nil {
+					return err
+				}
 			}
 			for _, a := range c.members {
 				if a.OwnerID == m.ID && a.Status != "revoked" {

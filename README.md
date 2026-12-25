@@ -22,6 +22,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
 - **Presence**: who is looking at a task or note right now, and when others last opened it.
 - A new workspace starts with a note and a few **example tasks**, which clear in one click.
+- **Push notifications** on the phone apps for what is meant for you: a mention, a task given to you, an agent that needs your answer or approval, or finished what you asked. Choose the kinds and your quiet hours; nothing is sent while you have the task open.
 
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:
@@ -89,6 +90,8 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 | `HANDOFF_ALLOW_SIGNUP` | Whether anyone can create a workspace on the apex (default: on, unless single-org). |
 | `HANDOFF_SMTP_URL`, `HANDOFF_MAIL_FROM` | Email for sign-in links and invites. Without SMTP, links are logged. |
 | `HANDOFF_GOOGLE_CLIENT_ID`, `HANDOFF_GOOGLE_CLIENT_SECRET` | Optional Google sign-in; redirect URI `<HANDOFF_BASE_URL>/auth/google/callback`. |
+| `HANDOFF_APNS_KEY`, `HANDOFF_APNS_KEY_ID`, `HANDOFF_APNS_TEAM_ID`, `HANDOFF_APNS_TOPIC` | Optional push notifications for the iOS app: the text of a `.p8` key from Apple (`\n` may stand for line breaks), its id, your team id and the app's bundle id. |
+| `HANDOFF_FCM_SERVICE_ACCOUNT`, `HANDOFF_FCM_APP_ID`, `HANDOFF_FCM_API_KEY`, `HANDOFF_FCM_SENDER_ID` | Optional push notifications for the Android app: the JSON of a Firebase service account key on one line, and the app id, API key and sender id of the Firebase project's Android app. |
 | `HANDOFF_COMPOSIO_API_KEY` | Optional [Composio](https://composio.dev) project key. Turns on Settings → Apps, where each person connects their own Gmail, Google Calendar, Drive, Slack, GitHub, Notion or Linear. The agent reads them when it works for that person; anything it would send, post or create (an email, a message, an event, an issue) waits as a card until that person taps to approve it. |
 | `HANDOFF_COMPOSIO_X_AUTH_CONFIG` | Optional. The id of a Composio auth config for X, made with your own X developer app (Composio has no shared one). Adds X to Settings → Apps: reading mentions and profiles, and posts and direct messages on approval. |
 | `HANDOFF_GEOCODER_URL` | Nominatim-compatible geocoder for map and route blocks (default: OpenStreetMap's). |

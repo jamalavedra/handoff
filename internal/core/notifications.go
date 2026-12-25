@@ -22,7 +22,7 @@ type NotificationOut struct {
 }
 
 // notify addresses a notification to one member; nobody is notified about their own actions. Guests
-// have no inbox, and what a guest writes never sets an agent to work.
+// have no inbox (theirs only reach a phone), and what a guest writes never sets an agent to work.
 func (c *call) notify(to *Member, kind, taskID, text string) error {
 	return c.notifyComment(to, kind, taskID, "", text)
 }
@@ -30,11 +30,21 @@ func (c *call) notify(to *Member, kind, taskID, text string) error {
 // notifyComment is notify for a message in the task's chat: the notification follows its edits and
 // goes when it's deleted.
 func (c *call) notifyComment(to *Member, kind, taskID, commentID, text string) error {
-	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" || to.Role == roleGuest || (c.p.IsGuest() && to.IsAgent()) {
+	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" || (c.p.IsGuest() && to.IsAgent()) {
 		return nil
 	}
-	_, err := c.tx.Exec(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt, comment_id)
-		VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')::uuid)`, c.p.Org.ID, to.ID, kind, taskID, c.p.Member.ID, excerpt(text), commentID)
+	if to.Role == roleGuest {
+		if ok, err := c.reachesGuest(to, taskID); !ok || err != nil {
+			return err
+		}
+	}
+	var push bool
+	err := c.tx.QueryRow(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt, comment_id, push_after)
+		VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')::uuid, CASE WHEN $8 AND EXISTS (SELECT 1 FROM devices WHERE member_id = $2) THEN now() END)
+		RETURNING push_after IS NOT NULL`, c.p.Org.ID, to.ID, kind, taskID, c.p.Member.ID, excerpt(text), commentID, c.s.pushOn()).Scan(&push)
+	if push {
+		c.after = append(c.after, c.s.wakePush)
+	}
 	return err
 }
 

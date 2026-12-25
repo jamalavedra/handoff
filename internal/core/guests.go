@@ -207,6 +207,7 @@ func (s *Service) UnshareTask(ctx context.Context, p *Principal, in UnshareTaskI
 			`UPDATE members m SET status = 'revoked' WHERE m.id::text = $1 AND m.role = 'guest' AND $2 <> ''
 				AND NOT EXISTS (SELECT 1 FROM task_shares s WHERE s.org_id = m.org_id AND s.member_id = m.id AND s.revoked_at IS NULL)`,
 			`DELETE FROM sessions s USING members m WHERE m.id = s.member_id AND m.id::text = $1 AND m.status = 'revoked' AND $2 <> ''`,
+			`DELETE FROM devices d USING members m WHERE m.id = d.member_id AND m.id::text = $1 AND m.status = 'revoked' AND $2 <> ''`,
 			`DELETE FROM presence WHERE member_id::text = $1 AND task_id = $2`,
 		} {
 			if _, err := c.tx.Exec(c.ctx, q, in.Member, r.ID); err != nil {
