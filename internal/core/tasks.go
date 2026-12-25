@@ -62,6 +62,7 @@ type TaskOut struct {
 	WaitingOn      *MemberRef    `json:"waiting_on,omitempty" jsonschema:"the person the workspace's agent handed this back to for their input"`
 	Todos          []TodoOut     `json:"todos,omitempty" jsonschema:"the task's steps, in order (get_task)"`
 	TodoProgress   *TodoProgress `json:"todo_progress,omitempty" jsonschema:"how many todos are done, when it has any"`
+	Props          Props         `json:"props,omitempty" jsonschema:"the project's own properties that are set, by name (list_projects describes them)"`
 	URL            string        `json:"url"`
 }
 
@@ -77,6 +78,7 @@ type taskRow struct {
 	Unseen                                                     bool
 	Triage, TriageError, AgentNote, Repeat, WaitingOn          string
 	TodosDone, TodosTotal                                      int
+	Props                                                      Props // by property id; see properties.go
 }
 
 // openBlockers counts unfinished blockers of t; the same expression drives "ready".
@@ -91,7 +93,7 @@ const taskSelect = `SELECT t.id, t.project_id::text, t.title, t.body, t.status, 
 	coalesce((SELECT array_agg(d.blocked_id ORDER BY d.blocked_id) FROM task_deps d WHERE d.org_id = t.org_id AND d.blocker_id = t.id), '{}'),
 	` + openBlockers + `, ` + unseen + `, coalesce(t.triage, ''), t.triage_error, ` + agentNote + `, t.repeat, coalesce(t.waiting_on::text, ''),
 	(SELECT count(*) FILTER (WHERE td.done) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id),
-	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id)
+	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id), t.props
 	FROM tasks t`
 
 // agentNote is the start of the newest comment by an agent: what it last said about the task.
@@ -118,17 +120,22 @@ func (c *call) queryTasks(where string, args ...any) ([]*taskRow, error) {
 	}
 	defer rows.Close()
 	var out []*taskRow
+	hasProps := false
 	for rows.Next() {
 		r := &taskRow{}
 		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Title, &r.Body, &r.Status, &r.Priority,
 			&r.AssigneeID, &r.Parent, &r.ExternalID, &r.ClaimedBy, &r.CreatedBy, &r.OnBehalfOf, &r.CloseReason,
 			&r.Due, &r.ClaimExpires, &r.ClosedAt, &r.DeletedAt, &r.CreatedAt, &r.Updated, &r.Labels,
-			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal); err != nil {
+			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal, &r.Props); err != nil {
 			return nil, err
 		}
+		hasProps = hasProps || len(r.Props) > 0
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || !hasProps {
+		return out, err
+	}
+	return out, c.loadProps()
 }
 
 func claimActive(r *taskRow) bool {
@@ -142,7 +149,7 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 		CreatedBy: c.ref(r.CreatedBy), OnBehalfOf: c.ref(r.OnBehalfOf), CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.Updated),
 		ClosedAt: ts(r.ClosedAt), CloseReason: r.CloseReason, DeletedAt: ts(r.DeletedAt),
 		BlockedBy: nonNil(r.BlockedBy), Blocks: nonNil(r.Blocks), Unseen: r.Unseen,
-		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, WaitingOn: c.ref(r.WaitingOn),
+		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
 		URL: c.s.Cfg.OrgURL(c.p.Org.Slug) + "/tasks/" + r.ID,
 	}
 	if p := c.projects[r.ProjectID]; p != nil {
@@ -375,6 +382,7 @@ type SearchTasksIn struct {
 	Label       string   `json:"label,omitempty"`
 	IncludeDone bool     `json:"include_done,omitempty"`
 	DueBefore   string   `json:"due_before,omitempty" jsonschema:"YYYY-MM-DD: only tasks due before this day, e.g. today's date for overdue tasks"`
+	Props       Props    `json:"props,omitempty" jsonschema:"filter by the project's own properties (needs project): {\"Stage\": \"Lead\"}; a list matches any of its values, null matches not set"`
 	Trashed     bool     `json:"trashed,omitempty" jsonschema:"list trashed tasks instead"`
 	Repeating   bool     `json:"repeating,omitempty" jsonschema:"only repeating tasks (the workspace's automations)"`
 	IncludeBody bool     `json:"include_body,omitempty" jsonschema:"return each task's full body"`
@@ -406,6 +414,14 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 				return err
 			}
 			add(" AND t.project_id = $%d", pr.ID)
+			w, a, err := c.propsFilter(pr.ID, in.Props, len(args))
+			if err != nil {
+				return err
+			}
+			where += w
+			args = append(args, a...)
+		} else if len(in.Props) > 0 {
+			return errf(ErrInvalid, "filtering by props needs a project: each has its own")
 		}
 		if len(in.Status) > 0 {
 			for i, st := range in.Status {
@@ -589,6 +605,7 @@ type NewTask struct {
 	Repeat     string   `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly"`
 	Unassigned bool     `json:"unassigned,omitempty" jsonschema:"leave it unassigned on purpose (in the web app, new tasks otherwise go to their creator)"`
 	Labels     []string `json:"labels,omitempty"`
+	Props      Props    `json:"props,omitempty" jsonschema:"the project's own properties, by name (list_projects describes them)"`
 	Parent     string   `json:"parent,omitempty" jsonschema:"parent task id"`
 	BlockedBy  []string `json:"blocked_by,omitempty" jsonschema:"ids of tasks that must finish first; may reference external_ids from this batch"`
 	ExternalID string   `json:"external_id,omitempty" jsonschema:"your stable id for this task; repeating it returns the existing task instead of a duplicate"`
@@ -806,7 +823,7 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET repeat_day = $2 WHERE id = $1`, id, day); err != nil {
+	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks n SET repeat_day = $2, props = t.props FROM tasks t WHERE n.id = $1 AND t.id = $3`, id, day, r.ID); err != nil {
 		return nil, err
 	}
 	n, err := c.getTask(id, false, false)
@@ -879,6 +896,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	props, _, err := c.setProps(&taskRow{}, pr.ID, nt.Props)
+	if err != nil {
+		return "", false, err
+	}
 	var parent, ext *string
 	if nt.Parent != "" {
 		pt, err := c.getTask(nt.Parent, false, false)
@@ -902,10 +923,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 			triage = &pending
 		}
 		_, err = c.tx.Exec(c.ctx, `INSERT INTO tasks (org_id, id, project_id, title, body, priority, assignee_id, due_at, labels,
-			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat, props)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 			c.p.Org.ID, id, pr.ID, title, nt.Body, prio, assignee, due, cleanLabels(nt.Labels), parent, ext, c.p.Member.ID, c.p.onBehalfOf(),
-			triage, explicitFields(nt), repeat)
+			triage, explicitFields(nt), repeat, props)
 		if db.IsUniqueViolation(err) {
 			if _, err := c.tx.Exec(c.ctx, `ROLLBACK TO SAVEPOINT create_task`); err != nil {
 				return "", false, err
@@ -978,6 +999,7 @@ type UpdateTaskIn struct {
 	Labels   []string `json:"labels,omitempty" jsonschema:"replaces the label set"`
 	Project  string   `json:"project,omitempty" jsonschema:"move to this project"`
 	Repeat   *string  `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly; empty string stops repeating"`
+	Props    Props    `json:"props,omitempty" jsonschema:"the project's own properties to change, by name (list_projects describes them): {\"Stage\": \"Lead\"}; null clears one, the others stay"`
 }
 
 type TaskResult struct {
@@ -1107,6 +1129,7 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		put("repeat", rp)
 		changed["repeat"] = rp
 	}
+	project := r.ProjectID
 	if in.Project != "" {
 		pr, err := c.resolveProject(in.Project)
 		if err != nil {
@@ -1114,6 +1137,17 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		}
 		put("project_id", pr.ID)
 		changed["project"] = pr.Name
+		project = pr.ID
+	}
+	if len(in.Props) > 0 {
+		props, changes, err := c.setProps(r, project, in.Props)
+		if err != nil {
+			return nil, err
+		}
+		put("props", props)
+		if len(changes) > 0 {
+			changed["props"] = changes
+		}
 	}
 	if len(set) == 0 {
 		return nil, errf(ErrInvalid, "nothing to update")

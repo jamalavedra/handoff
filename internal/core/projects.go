@@ -30,6 +30,9 @@ type ProjectOut struct {
 	Visibility  string   `json:"visibility"`
 	Members     []string `json:"members,omitempty"`
 	OpenTasks   int      `json:"open_tasks"`
+
+	// Properties are the fields of its own that the project's tasks carry.
+	Properties []PropertyOut `json:"properties,omitempty" jsonschema:"the project's own properties, which its tasks carry in props"`
 }
 
 func listProjects(ctx context.Context, tx pgx.Tx) ([]*Project, error) {
@@ -69,10 +72,13 @@ func (c *call) projectOuts() ([]ProjectOut, error) {
 		counts[id] = n
 	}
 	rows.Close()
+	if err := c.loadProps(); err != nil {
+		return nil, err
+	}
 	out := []ProjectOut{}
 	for _, id := range c.visible {
 		p := c.projects[id]
-		po := ProjectOut{ID: p.ID, Name: p.Name, Description: p.Description, Emoji: p.Emoji, Visibility: p.Visibility, OpenTasks: counts[p.ID]}
+		po := ProjectOut{ID: p.ID, Name: p.Name, Description: p.Description, Emoji: p.Emoji, Visibility: p.Visibility, OpenTasks: counts[p.ID], Properties: c.props[p.ID]}
 		if p.Visibility == "private" {
 			for _, m := range p.memberIDs {
 				if r := c.ref(m); r != nil {

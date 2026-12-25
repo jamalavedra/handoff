@@ -186,6 +186,8 @@ type call struct {
 	// visible is the set of project IDs the principal may see.
 	visible  []string
 	projects map[string]*Project
+	// props are the projects' own properties, by project id; nil until loadProps.
+	props map[string][]PropertyOut
 	// triage is set while creating tasks that the workspace's triage agent should evaluate.
 	triage bool
 	// mine is set while a person creates tasks in the web app: unassigned ones go to them.

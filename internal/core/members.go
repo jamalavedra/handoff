@@ -131,8 +131,8 @@ type ActivityOut struct {
 func (s *Service) Activity(ctx context.Context, p *Principal, in ActivityIn) (ActivityOut, error) {
 	var out ActivityOut
 	err := s.run(ctx, p, func(c *call) error {
-		// A note's events follow its project; other events their task's.
-		where := `(CASE WHEN e.data->>'note_id' IS NOT NULL THEN e.data->>'project_id' = ANY($1)
+		// A note's events and a project's follow the project; other events their task's.
+		where := `(CASE WHEN e.data->>'note_id' IS NOT NULL OR e.kind = 'project_changed' THEN e.data->>'project_id' = ANY($1)
 			ELSE e.task_id IS NULL OR t.project_id = ANY($1::uuid[]) END)`
 		args := []any{c.visible}
 		if in.Member != "" {

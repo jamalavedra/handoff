@@ -567,6 +567,7 @@ type aNewTask struct {
 	Due      string   `json:"due,omitempty" jsonschema:"YYYY-MM-DD"`
 	Labels   []string `json:"labels,omitempty"`
 	Parent   string   `json:"parent,omitempty" jsonschema:"parent task id, for a subtask"`
+	Props    Props    `json:"props,omitempty" jsonschema:"the project's own properties, by name (list_projects describes them)"`
 }
 
 type aCreateIn struct {
@@ -583,6 +584,7 @@ type aUpdateIn struct {
 	Due      *string  `json:"due,omitempty" jsonschema:"YYYY-MM-DD; empty string clears"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"replaces the label set"`
 	Project  string   `json:"project,omitempty" jsonschema:"move to this project (name)"`
+	Props    Props    `json:"props,omitempty" jsonschema:"the project's own properties to change, by name (list_projects describes them); null clears one"`
 }
 
 type aCloseIn struct {
@@ -606,10 +608,10 @@ type assistantTool struct {
 var assistantTools = []assistantTool{
 	{name: "search_tasks", desc: "Find tasks by text, project, status, assignee or label. Excludes done and archived tasks unless asked.", schema: schemaOf[aSearchIn](), run: (*assistantRun).search},
 	{name: "get_task", desc: "One task with its text, todos (ids, done, results) and recent comments.", schema: schemaOf[aTaskIn](), run: (*assistantRun).getTask},
-	{name: "list_projects", desc: "Projects the person can see, with open task counts.", schema: schemaOf[struct{}](), run: (*assistantRun).listProjects},
+	{name: "list_projects", desc: "Projects the person can see, with open task counts and their own properties.", schema: schemaOf[struct{}](), run: (*assistantRun).listProjects},
 	{name: "list_members", desc: "People and agents in the workspace, for assigning tasks.", schema: schemaOf[struct{}](), run: (*assistantRun).listMembers},
 	{name: "create_tasks", desc: "Create 1 to 10 tasks.", schema: schemaOf[aCreateIn](), write: true, run: (*assistantRun).createTasks},
-	{name: "update_task", desc: "Change a task's title, text, status, priority, assignee, due date, labels or project.", schema: schemaOf[aUpdateIn](), write: true, run: (*assistantRun).updateTask},
+	{name: "update_task", desc: "Change a task's title, text, status, priority, assignee, due date, labels, project or the project's own properties.", schema: schemaOf[aUpdateIn](), write: true, run: (*assistantRun).updateTask},
 	{name: "close_task", desc: "Mark a task done, or archive it when it won't be done.", schema: schemaOf[aCloseIn](), write: true, run: (*assistantRun).closeTask},
 	{name: "revert_change", desc: "Undo one of your own changes to a task (an event_id from get_task's your_changes): puts back the old values. Fails if it changed again since.", schema: schemaOf[RevertChangeIn](), write: true, run: (*assistantRun).revertChange},
 	{name: "comment", desc: "Add a comment to a task: conversation with the team, not deliverables (those go in the task's note).", schema: schemaOf[aCommentIn](), write: true, run: (*assistantRun).comment},
@@ -794,10 +796,11 @@ type briefTask struct {
 	Assignee string   `json:"assignee,omitempty"`
 	Due      string   `json:"due,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
+	Props    Props    `json:"props,omitempty"`
 }
 
 func brief(t TaskOut) briefTask {
-	b := briefTask{ID: t.ID, Title: t.Title, Status: t.Status, Priority: t.Priority, Project: t.Project, Due: t.Due, Labels: t.Labels}
+	b := briefTask{ID: t.ID, Title: t.Title, Status: t.Status, Priority: t.Priority, Project: t.Project, Due: t.Due, Labels: t.Labels, Props: t.Props}
 	if t.Assignee != nil {
 		b.Assignee = t.Assignee.Name
 	}
@@ -938,12 +941,13 @@ func (a *assistantRun) listProjects(ctx context.Context, _ json.RawMessage) (any
 		return nil, nil, err
 	}
 	type pb struct {
-		Name string `json:"name"`
-		Open int    `json:"open_tasks"`
+		Name       string        `json:"name"`
+		Open       int           `json:"open_tasks"`
+		Properties []PropertyOut `json:"properties,omitempty"`
 	}
 	ps := []pb{}
 	for _, pr := range res.Projects {
-		ps = append(ps, pb{pr.Name, pr.OpenTasks})
+		ps = append(ps, pb{pr.Name, pr.OpenTasks, pr.Properties})
 	}
 	return map[string]any{"projects": ps}, &AssistantStep{Summary: fmt.Sprintf("Listed %d projects", len(ps))}, nil
 }
@@ -979,7 +983,7 @@ func (a *assistantRun) createTasks(ctx context.Context, raw json.RawMessage) (an
 	for _, t := range in.Tasks {
 		// The same task asked for again in this turn (a retry, or a model that repeats itself) is the same task.
 		h := sha256.Sum256([]byte(a.p.Member.ID + "\x00" + a.turnID + "\x00" + strings.ToLower(strings.TrimSpace(t.Title)) + "\x00" + t.Project))
-		nts = append(nts, NewTask{Title: t.Title, Body: t.Body, Todos: t.Todos, Project: t.Project, Priority: t.Priority, Assignee: a.person(t.Assignee), Due: t.Due, Labels: t.Labels, Parent: t.Parent,
+		nts = append(nts, NewTask{Title: t.Title, Body: t.Body, Todos: t.Todos, Project: t.Project, Priority: t.Priority, Assignee: a.person(t.Assignee), Due: t.Due, Labels: t.Labels, Parent: t.Parent, Props: t.Props,
 			ExternalID: "assistant-" + hex.EncodeToString(h[:12])})
 	}
 	res, err := a.s.CreateTasks(ctx, a.agent, CreateTasksIn{Tasks: nts})
@@ -1007,7 +1011,7 @@ func (a *assistantRun) updateTask(ctx context.Context, raw json.RawMessage) (any
 	if err := decodeArgs(raw, &in); err != nil {
 		return nil, nil, err
 	}
-	upd := UpdateTaskIn{ID: in.ID, Title: in.Title, Status: in.Status, Priority: in.Priority, Due: in.Due, Labels: in.Labels, Project: in.Project}
+	upd := UpdateTaskIn{ID: in.ID, Title: in.Title, Status: in.Status, Priority: in.Priority, Due: in.Due, Labels: in.Labels, Project: in.Project, Props: in.Props}
 	if strings.TrimSpace(in.Body) != "" {
 		// The text is the task's current state, not a log: the agent rewrites it, and the version
 		// it replaces is kept in the task's history.
@@ -1023,7 +1027,7 @@ func (a *assistantRun) updateTask(ctx context.Context, raw json.RawMessage) (any
 	}
 	var changed []string
 	for f, set := range map[string]bool{"title": in.Title != nil, "status": in.Status != "", "priority": in.Priority != nil,
-		"assignee": in.Assignee != nil, "due date": in.Due != nil, "labels": in.Labels != nil, "project": in.Project != ""} {
+		"assignee": in.Assignee != nil, "due date": in.Due != nil, "labels": in.Labels != nil, "project": in.Project != "", "properties": len(in.Props) > 0} {
 		if set {
 			changed = append(changed, f)
 		}

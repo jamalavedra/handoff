@@ -496,7 +496,7 @@ func (s *Service) triageOne(ctx context.Context, j triageJob) {
 	}
 	lctx, cancel := context.WithTimeout(ctx, 3*time.Minute) // room for a few lookups
 	defer cancel()
-	t := triageTask{Title: d.Task.Title, Body: d.Task.Body, Explicit: cl.explicit}
+	t := triageTask{Title: d.Task.Title, Body: d.Task.Body, Explicit: cl.explicit, Project: d.Task.Project, ProjectID: d.Task.ProjectID, Props: d.Task.Props}
 	// The project's notes are the team's context for its tasks.
 	if t.Notes, err = s.projectNotes(ctx, agent, d.Task.ProjectID, d.Task.Project); err != nil {
 		s.failTriage(ctx, cl, st.AgentID, err.Error())
@@ -553,6 +553,9 @@ type triageTask struct {
 	Explicit    []string
 	Notes       string // the project's notes, fenced, for context
 	Memory      string // what the agent remembers, fenced, for context
+	// The project it's in, and the properties of it already set.
+	Project, ProjectID string
+	Props              Props
 }
 
 // claimTriage takes the task for this worker if it is pending and nobody else holds a live claim.
@@ -635,6 +638,7 @@ type triageSuggestion struct {
 	Todos     []string `json:"todos"`
 	Work      string   `json:"work"`
 	Questions []string `json:"questions"`
+	Props     Props    `json:"props"`
 
 	lookups  []Lookup       // what it looked up in connected services first
 	activity []ActivityStep // and what it said it would do, for the trail under its note
@@ -675,6 +679,7 @@ func triageUserMessage(org *Org, t triageTask, projects []ProjectOut, members []
 	if len(t.Explicit) > 0 {
 		fmt.Fprintf(&b, "\nThe creator already chose: %s. Return null for those.\n", strings.Join(t.Explicit, ", "))
 	}
+	b.WriteString(propsNote(t, projects))
 	fmt.Fprintf(&b, "\nTask title: %s\n", t.Title)
 	if strings.TrimSpace(t.Body) != "" {
 		fmt.Fprintf(&b, "Task details:\n%s\n", clipBytes(t.Body, 4000))
@@ -796,6 +801,14 @@ func (s *Service) applyTriage(ctx context.Context, agent *Principal, cl *triageC
 				}
 			}
 		}
+		project := r.ProjectID
+		if upd.Project != "" {
+			project = upd.Project
+		}
+		props, propsSaid := c.inferProps(r, project, sugg.Props)
+		if len(props) > 0 {
+			upd.Props, changed = props, append(changed, "properties")
+		}
 		// The task keeps its creator's text; a task with none gets a line, unless someone wrote one meanwhile.
 		if text := clip(oneLine(sugg.Text), 300); text != "" && strings.TrimSpace(r.Body) == "" && strings.TrimSpace(t.Body) == "" {
 			upd.Body, upd.BodyMode, upd.Confirm, changed = &text, "replace", true, append(changed, "text")
@@ -825,7 +838,7 @@ func (s *Service) applyTriage(ctx context.Context, agent *Principal, cl *triageC
 			changed = append(changed, "work")
 		}
 		if len(changed) > 0 {
-			note := triageNote(changed, upd, c, len(steps))
+			note := triageNote(changed, upd, c, len(steps), propsSaid)
 			if work != "" {
 				note += "\n\n" + work
 			}
@@ -854,7 +867,7 @@ func (s *Service) applyTriage(ctx context.Context, agent *Principal, cl *triageC
 var priorityWord = []string{"urgent", "high priority", "normal", "low priority", "someday"}
 
 // triageNote says in one line what triage changed, for the task's chat.
-func triageNote(changed []string, upd UpdateTaskIn, c *call, todos int) string {
+func triageNote(changed []string, upd UpdateTaskIn, c *call, todos int, props []string) string {
 	var parts []string
 	for _, f := range changed {
 		switch f {
@@ -876,6 +889,8 @@ func triageNote(changed []string, upd UpdateTaskIn, c *call, todos int) string {
 			if m := c.members[*upd.Assignee]; m != nil {
 				parts = append(parts, "assigned it to "+m.Name)
 			}
+		case "properties":
+			parts = append(parts, props...)
 		case "text":
 			parts = append(parts, "added a line on what it's about")
 		case "todos":
