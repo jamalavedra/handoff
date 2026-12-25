@@ -47,6 +47,7 @@ var (
 	ErrForbidden = "forbidden"
 	ErrInvalid   = "invalid"
 	ErrConflict  = "conflict"
+	ErrTooLarge  = "too_large"
 )
 
 // IsCode reports whether err is a core Error with the given code.

@@ -1536,6 +1536,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 }
 
 func excerpt(s string) string {
+	s = fileLink.ReplaceAllString(s, "$1")
 	if r := []rune(s); len(r) > 140 {
 		return string(r[:140]) + "…"
 	}
