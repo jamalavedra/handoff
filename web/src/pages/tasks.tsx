@@ -17,6 +17,7 @@ import { TaskToolbar, useListPrefs } from "../components/task-toolbar";
 import { useMe } from "../main";
 import { SettingsHeader } from "./settings";
 import { Board, useView } from "./board";
+import { PinProject } from "../components/sidebar";
 import { TaskLink } from "../components/tasklink";
 import { completedText, patchTask, reopen, undoableClose, useChangeFlash, useTriageReveal } from "../components/feedback";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -257,6 +258,7 @@ export function ProjectPage() {
   return (
     <RowLook.Provider value={prefs}>
       <PageHeader title={p ? projectName(p) : "Project"}>
+        {p && <PinProject p={p} />}
         {p && <EmojiPicker value={p.emoji ?? ""} onChange={(emoji) => setEmoji.mutate(emoji)} label="Project emoji" />}
         {notesTab ? <NewNote project={id} /> : <TaskToolbar prefs={prefs} onChange={setPrefs} query={query} onQuery={setQuery} view={view} onView={setView} link={`/projects/${id}`} onEdit={p ? () => setEditing(true) : undefined} />}
       </PageHeader>

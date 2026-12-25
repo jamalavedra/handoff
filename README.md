@@ -13,6 +13,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 **Tasks and notes**
 - **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
 - **Projects** are company-wide or private, with a list and a board. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
+- **Your own sidebar**: pin projects on top and sort the rest into sections by dragging or from each row's menu. It follows you to every device, and project pickers use the same order.
 - **Chat** on every task, with @mentions, quote-replies, reactions and voice input.
 - **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
 

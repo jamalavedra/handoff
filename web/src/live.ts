@@ -28,6 +28,7 @@ export function useLive(enabled: boolean) {
       try {
         const m = JSON.parse(e.data) as { kind: string; task?: string };
         if (m.kind === "progress") return void listeners.forEach((l) => l(m as Progress));
+        if (m.kind === "sidebar") return void ["sidebar", "projects"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
         if (m.kind === "presence" && m.task) return void qc.invalidateQueries({ queryKey: ["task", m.task] });
       } catch {
         // not JSON: refresh everything

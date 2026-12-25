@@ -125,6 +125,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "activity", Agent: true, ReadOnly: true, Description: "Recent changes across the workspace, newest first, optionally only one member's."}, s.Activity),
 
 		def(Tool{Name: "search", ReadOnly: true, Description: "Find tasks, notes, people and projects at once, each group best match first."}, s.Search),
+		def(Tool{Name: "get_sidebar", ReadOnly: true, Description: "Your own sidebar: what you pinned, and your sections with their projects."}, s.GetSidebar),
+		def(Tool{Name: "set_sidebar", Description: "Replace your own sidebar's pins and sections."}, s.SetSidebar),
 		def(Tool{Name: "create_project", Description: "Create a project."}, s.CreateProject),
 		def(Tool{Name: "update_project", Description: "Rename a project or change its description or emoji."}, s.UpdateProject),
 		def(Tool{Name: "create_agent", Description: "Add an agent you own."}, s.CreateAgent),

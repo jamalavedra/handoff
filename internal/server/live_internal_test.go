@@ -19,6 +19,8 @@ func TestForViewer(t *testing.T) {
 		{"task in a visible project", liveMsg{Kind: "progress", Task: "x-1", Project: "p1", Turn: "agent-1", Step: step}, "me", true},
 		{"task in a hidden project", liveMsg{Kind: "progress", Task: "x-2", Project: "p2", Turn: "agent-2", Step: step}, "me", false},
 		{"task progress without a project", liveMsg{Kind: "progress", Task: "x-3", Turn: "agent-3", Step: step}, "me", false},
+		{"own sidebar", liveMsg{Kind: "sidebar", Member: "me"}, "me", true},
+		{"someone else's sidebar", liveMsg{Kind: "sidebar", Member: "you"}, "me", false},
 		{"event", liveMsg{Kind: "event", Task: "x-1", Project: "p1", Actor: "a"}, "me", true},
 		{"event elsewhere", liveMsg{Kind: "event", Task: "x-2", Project: "p2", Actor: "a"}, "me", false},
 	}
