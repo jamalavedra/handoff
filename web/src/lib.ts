@@ -124,6 +124,8 @@ export type Member = {
   permissions?: Permissions;
   // What an agent takes on, in plain words: new tasks that fit are handed to it.
   takes_on?: string;
+  // Handoff runs it: the workspace's agent, or one with its own instructions.
+  hosted?: boolean;
   created_at: string;
   webhook?: Webhook;
 };

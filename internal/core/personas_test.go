@@ -157,6 +157,16 @@ func TestPersonasAnswerMentions(t *testing.T) {
 	if len(got) != 1 || got[0].model != "big-model" || !strings.Contains(got[0].system, "Argue the other side.") || strings.Contains(got[0].system, "Cite sources.") || !strings.Contains(got[0].system, "Projects:") {
 		t.Fatalf("asked with: %+v", got)
 	}
+	// The member list says which agents Handoff runs.
+	ms, err := e.s.ListMembers(e.ctx, admin, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms.Members {
+		if want := m.Kind == "agent" && m.Name != "Plain Bot"; m.Hosted != want {
+			t.Fatalf("%s hosted: %v", m.Name, m.Hosted)
+		}
+	}
 	// Two at once: both answer, each as itself, and without a model of its own one uses the workspace's.
 	comment(t, e, admin, id, "@Critic and @Researcher, one line each")
 	d = waitComments(t, e, admin, id, 5)
@@ -170,8 +180,7 @@ func TestPersonasAnswerMentions(t *testing.T) {
 	if _, err := e.s.Comment(e.ctx, admin, core.CommentIn{ID: id, Body: "one more thought"}); err != nil {
 		t.Fatal(err)
 	}
-	d, err := e.s.GetTask(e.ctx, admin, core.TaskIDIn{ID: id})
-	if err != nil {
+	if d, err = e.s.GetTask(e.ctx, admin, core.TaskIDIn{ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	said := d.Comments[len(d.Comments)-1].ID

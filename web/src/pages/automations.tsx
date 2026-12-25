@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Pause, Play, Plus, Repeat as RepeatIcon, Webhook, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { api, cn, projectName, type Member, type MemberRef, type Project, type Task } from "../lib";
+import { api, projectName, type Member, type MemberRef, type Project, type Task } from "../lib";
 import { isoDate, repeatLabel, scheduleLabel, type Repeat } from "../quickadd";
 import { Avatar, Card, DuePill, ErrorText, PageHeader } from "../components/app";
 import { TaskLink } from "../components/tasklink";
@@ -95,17 +95,17 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
   return (
     // Sized by the row, not the screen: the list narrows when the task panel and assistant are open.
     <div className="@container">
-    <div className={cn("flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60")}>
-      <TaskLink id={t.id} className="flex min-w-0 flex-1 flex-col gap-1">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-muted/60 @lg:flex-nowrap">
+      <TaskLink id={t.id} className="flex min-w-0 flex-1 basis-full flex-col gap-1 @lg:basis-0">
         <span className="truncate text-[15px] font-medium sm:text-sm">{t.title}</span>
         {/* Narrow rows: schedule and project, then who runs it. Wide rows: one line. */}
-        <span className="flex min-w-0 flex-col gap-1 text-[13px] text-muted-foreground @2xl:flex-row @2xl:items-center @2xl:gap-2">
+        <span className="flex min-w-0 flex-col gap-1 text-[13px] text-muted-foreground @4xl:flex-row @4xl:items-center @4xl:gap-2">
           <span className="flex min-w-0 items-center gap-2">
             <span className="flex min-w-0 items-center gap-1 font-medium text-foreground/80"><RepeatIcon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{scheduleLabel(was, t.due)}{t.run_at && ` at ${t.run_at}`}</span></span>
             <span aria-hidden>·</span>
             <span className="truncate">{t.project}</span>
           </span>
-          <span aria-hidden className="hidden @2xl:inline">·</span>
+          <span aria-hidden className="hidden @4xl:inline">·</span>
           <Runner m={t.assignee} agent={agent} />
         </span>
       </TaskLink>
@@ -171,7 +171,8 @@ function ZoneNote() {
 }
 
 // Runner is who does the work. For agents, list_members includes the webhook only for the agent's
-// owner and admins, so "No webhook" shows only to people who could add one.
+// owner and admins, so "No webhook" shows only to people who could add one. An agent Handoff runs
+// itself needs none.
 function Runner({ m, agent }: { m?: MemberRef; agent?: Member }) {
   const me = useMe();
   if (!m) return <span>Unassigned</span>;
@@ -184,7 +185,7 @@ function Runner({ m, agent }: { m?: MemberRef; agent?: Member }) {
       {m.kind === "agent" && agent?.webhook?.url && (
         <span title="Its webhook is called when this comes due" className="flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] text-green-700"><Webhook className="size-3" />Webhook</span>
       )}
-      {m.kind === "agent" && canSee && !agent?.webhook?.url && (
+      {m.kind === "agent" && canSee && !agent?.hosted && !agent?.webhook?.url && (
         <span title="No webhook: the agent sees it next time it checks Handoff. Add one in Settings → Agents." className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground/80">No webhook</span>
       )}
     </span>

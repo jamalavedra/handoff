@@ -26,6 +26,7 @@ type MemberOut struct {
 	Owner       *MemberRef   `json:"owner,omitempty"`
 	Permissions *Permissions `json:"permissions,omitempty"`
 	TakesOn     string       `json:"takes_on,omitempty" jsonschema:"what this agent takes on, in plain words: new tasks that fit are handed to it"`
+	Hosted      bool         `json:"hosted,omitempty" jsonschema:"Handoff runs this agent itself: the workspace's agent, or one with its own instructions"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
 	CreatedAt   string       `json:"created_at"`
 }
@@ -60,10 +61,14 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 			}
 			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		})
+		hosted, err := c.hosted()
+		if err != nil {
+			return err
+		}
 		for _, m := range ms {
 			o := c.memberOut(m)
+			o.Hosted = hosted[m.ID]
 			if m.IsAgent() && !p.Member.IsAgent() && (m.OwnerID == p.Member.ID || p.IsAdmin()) {
-				var err error
 				if o.Webhook, err = c.webhookOut(m.ID); err != nil {
 					return err
 				}
