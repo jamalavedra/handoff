@@ -23,7 +23,7 @@ const quiet = new Set(["from_project_id", "previous_body", "note_id", "project_i
 // shown for the new value when it differs.
 const fields: Record<string, { name: string; shown?: string }> = {
   title: { name: "title" }, status: { name: "status" }, priority: { name: "priority" }, assignee_id: { name: "assignee", shown: "assignee" },
-  due: { name: "due" }, labels: { name: "labels" }, repeat: { name: "repeat" }, project_id: { name: "project", shown: "project" },
+  due: { name: "due" }, labels: { name: "labels" }, repeat: { name: "repeat" }, run_at: { name: "time" }, paused: { name: "paused" }, project_id: { name: "project", shown: "project" },
 };
 const statusText: Record<string, string> = { open: "open", in_progress: "in progress", done: "done", cancelled: "archived" };
 const priorityText = ["urgent", "high", "normal", "low", "someday"];
@@ -33,6 +33,7 @@ export type Names = Record<string, string>;
 
 function show(key: string, v: unknown, names?: Names): string {
   if (v === "" || v == null || (Array.isArray(v) && v.length === 0)) return "none";
+  if (key === "paused") return v ? "on" : "off";
   if (key === "status") return statusText[String(v)] ?? String(v);
   if (key === "priority") return priorityText[Number(v)] ?? String(v);
   if (key === "assignee_id" || key === "project_id") return names?.[String(v)] ?? "another";

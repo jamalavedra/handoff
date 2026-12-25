@@ -131,7 +131,9 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	}
 	finish := func() {
 		// A run that got here without an ending never will have one.
-		s.endRun(ctx, j, task, stopModelError, "It couldn't finish", nil, "")
+		if kind == "take_on" {
+			s.endRun(ctx, j, task, stopModelError, "It couldn't finish", nil, "")
+		}
 		var next []string
 		_ = s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE chat_replies SET state = 'done', claim_until = NULL WHERE id::text = $1`, j.id)
@@ -277,6 +279,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 
 	// Taking a task on means claiming it, which also shows the agent working on it in every list. If it
 	// can't (someone else is on it, or it waits on another task), it says so instead of working anyway.
+	var ranOut bool
 	if kind == "take_on" {
 		if repeat != "" {
 			s.startRun(ctx, j, task, agentID, trigger)
@@ -291,7 +294,12 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			finish()
 			return
 		}
-		defer func() { _, _ = s.ReleaseTask(context.WithoutCancel(ctx), typer, ReleaseTaskIn{ID: task}) }()
+		defer func() {
+			if ranOut {
+				return // finished, which let go of it
+			}
+			_, _ = s.ReleaseTask(context.WithoutCancel(ctx), typer, ReleaseTaskIn{ID: task})
+		}()
 	}
 	// 👀 on the message it's answering: seen, and on it.
 	if comment != "" {
@@ -388,7 +396,12 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 				replyID = cm.ID // its newest is the one just posted
 			}
 		}
-		s.endRun(ctx, j, task, stop, note, out.Steps, replyID)
+		if kind == "take_on" {
+			s.endRun(ctx, j, task, stop, note, out.Steps, replyID)
+		}
+		if stop == stopDone && (trigger == "schedule" || trigger == "run_now") {
+			ranOut = s.closeRun(ctx, agent, task)
+		}
 		// The question is up: now the task waits on the person.
 		if out.asked != nil {
 			if err := s.handBack(ctx, agent, task, person.Member); err != nil {

@@ -10,9 +10,9 @@ import (
 
 // Run now: the upcoming occurrence of an automation (a repeating task) assigned to an agent runs at
 // once instead of waiting for its due date. It's that occurrence done early: finishing it schedules
-// the next one interval after its original due date, as usual. The workspace's own agent or a persona takes the
-// task on, as when it's handed one; another agent
-// with a webhook gets the "due" notification early (task.due), so its webhook fires within seconds.
+// the next one interval after its original due date, as usual. The workspace's own agent or a persona takes
+// the task on, as when it's handed one, and finishes it when the run gets to the end; another agent with a
+// webhook gets the "due" notification early (task.due), so its webhook fires within seconds.
 
 type RunAutomationOut struct {
 	Agent   *MemberRef `json:"agent"`

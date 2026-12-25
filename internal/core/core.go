@@ -102,6 +102,7 @@ type Member struct {
 	CreatedAt   time.Time
 	TakesOn     string // what an agent takes on, in plain words (see routing.go)
 	Emoji       string // an agent's avatar; empty for the usual icon
+	Timezone    string // a person's, IANA name; empty is UTC
 }
 
 func (m *Member) IsAgent() bool { return m.Kind == "agent" }
@@ -227,12 +228,12 @@ func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error)
 	return err
 }
 
-const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on, emoji`
+const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on, emoji, timezone`
 
 func scanMember(row pgx.Row) (*Member, error) {
 	m := &Member{}
 	var perms []byte
-	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn, &m.Emoji); err != nil {
+	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn, &m.Emoji, &m.Timezone); err != nil {
 		return nil, err
 	}
 	if len(perms) > 0 {

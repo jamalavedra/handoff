@@ -70,6 +70,11 @@ export type Task = {
   // The start of the newest comment an agent left: its one-line status.
   agent_note?: string;
   repeat?: "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "yearly";
+  // For a repeating task: when it starts on its due date (HH:MM, in timezone), and whether it waits to be turned on.
+  run_at?: string;
+  timezone?: string;
+  paused?: boolean;
+  external_id?: string;
   // Its steps, in order (only from get_task), and how far along they are (in lists too).
   todos?: Todo[];
   todo_progress?: TodoProgress;
@@ -141,7 +146,7 @@ export type Me = {
   base_host?: string;
   signup?: boolean;
   org?: { id?: string; name: string; slug: string; custom_domain?: string; allowed_email_domain?: string };
-  member: { id: string; name: string; email: string; role: string } | null;
+  member: { id: string; name: string; email: string; role: string; timezone?: string } | null;
   mcp_url?: string;
   base_url?: string;
   google?: boolean;

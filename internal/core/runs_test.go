@@ -48,6 +48,24 @@ func waitRuns(t *testing.T, e *env, p *core.Principal, id string, n int) []core.
 	return out.Runs
 }
 
+// nextOf waits for an occurrence to be finished and returns the open one after it.
+func nextOf(t *testing.T, e *env, p *core.Principal, id string) (next string) {
+	t.Helper()
+	eventually(t, func() bool {
+		d, err := e.s.GetTask(e.ctx, p, core.TaskIDIn{ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Task.Status == "done"
+	})
+	if err := e.s.DB.InOrg(e.ctx, p.Org.ID, func(tx pgx.Tx) error {
+		return tx.QueryRow(e.ctx, `SELECT next_id FROM tasks WHERE id = $1`, id).Scan(&next)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return next
+}
+
 func TestRunHistory(t *testing.T) {
 	model, _ := scriptedModel(t,
 		calls(toolCall("c1", "create_tasks", map[string]any{"tasks": []map[string]any{{"title": "Chase the invoice"}, {"title": "Board pay", "project": "Board"}}})),
@@ -80,19 +98,13 @@ func TestRunHistory(t *testing.T) {
 		t.Fatalf("touched, as Bob: %+v", r.Touched)
 	}
 
-	// The next occurrences belong to the same history, whichever one is asked about.
-	eventually(t, func() bool {
-		d, _ := e.s.GetTask(e.ctx, admin, core.TaskIDIn{ID: id})
-		return d.Task.ClaimedBy == nil
-	})
-	next := id
-	for range 2 {
-		closed, err := e.s.CloseTask(e.ctx, admin, core.CloseTaskIn{ID: next})
-		if err != nil || closed.Next == nil {
-			t.Fatalf("next: %+v %v", closed, err)
-		}
-		next = closed.Next.ID
+	// Run to the end, it's done, and the next occurrence belongs to the same history, as does the one after.
+	next := nextOf(t, e, admin, id)
+	closed, err := e.s.CloseTask(e.ctx, admin, core.CloseTaskIn{ID: next})
+	if err != nil || closed.Next == nil {
+		t.Fatalf("next: %+v %v", closed, err)
 	}
+	next = closed.Next.ID
 	runNow(t, e, admin, next)
 	for _, ask := range []string{id, next} {
 		if runs := waitRuns(t, e, admin, ask, 2); runs[0].Task.ID != next || runs[1].Task.ID != id {

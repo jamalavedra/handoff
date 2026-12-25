@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -59,6 +60,9 @@ type TaskOut struct {
 	TriageError    string        `json:"triage_error,omitempty"`
 	AgentNote      string        `json:"agent_note,omitempty" jsonschema:"start of the latest comment an agent left, for a one-line status"`
 	Repeat         string        `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly: completing it creates the next one"`
+	RunAt          string        `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date"`
+	Timezone       string        `json:"timezone,omitempty" jsonschema:"the timezone run_at is in"`
+	Paused         bool          `json:"paused,omitempty" jsonschema:"a repeating task that doesn't start on its own for now"`
 	WaitingOn      *MemberRef    `json:"waiting_on,omitempty" jsonschema:"the person the workspace's agent handed this back to for their input"`
 	Todos          []TodoOut     `json:"todos,omitempty" jsonschema:"the task's steps, in order (get_task)"`
 	TodoProgress   *TodoProgress `json:"todo_progress,omitempty" jsonschema:"how many todos are done, when it has any"`
@@ -77,6 +81,8 @@ type taskRow struct {
 	Unseen                                                     bool
 	Triage, TriageError, AgentNote, Repeat, WaitingOn          string
 	TodosDone, TodosTotal                                      int
+	RunAt                                                      string
+	Paused                                                     bool
 }
 
 // openBlockers counts unfinished blockers of t; the same expression drives "ready".
@@ -91,7 +97,8 @@ const taskSelect = `SELECT t.id, t.project_id::text, t.title, t.body, t.status, 
 	coalesce((SELECT array_agg(d.blocked_id ORDER BY d.blocked_id) FROM task_deps d WHERE d.org_id = t.org_id AND d.blocker_id = t.id), '{}'),
 	` + openBlockers + `, ` + unseen + `, coalesce(t.triage, ''), t.triage_error, ` + agentNote + `, t.repeat, coalesce(t.waiting_on::text, ''),
 	(SELECT count(*) FILTER (WHERE td.done) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id),
-	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id)
+	(SELECT count(*) FROM task_todos td WHERE td.org_id = t.org_id AND td.task_id = t.id),
+	t.run_at, t.paused
 	FROM tasks t`
 
 // agentNote is the start of the newest comment by an agent: what it last said about the task.
@@ -123,7 +130,7 @@ func (c *call) queryTasks(where string, args ...any) ([]*taskRow, error) {
 		if err := rows.Scan(&r.ID, &r.ProjectID, &r.Title, &r.Body, &r.Status, &r.Priority,
 			&r.AssigneeID, &r.Parent, &r.ExternalID, &r.ClaimedBy, &r.CreatedBy, &r.OnBehalfOf, &r.CloseReason,
 			&r.Due, &r.ClaimExpires, &r.ClosedAt, &r.DeletedAt, &r.CreatedAt, &r.Updated, &r.Labels,
-			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal); err != nil {
+			&r.BlockedBy, &r.Blocks, &r.OpenBlockers, &r.Unseen, &r.Triage, &r.TriageError, &r.AgentNote, &r.Repeat, &r.WaitingOn, &r.TodosDone, &r.TodosTotal, &r.RunAt, &r.Paused); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -142,7 +149,7 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 		CreatedBy: c.ref(r.CreatedBy), OnBehalfOf: c.ref(r.OnBehalfOf), CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.Updated),
 		ClosedAt: ts(r.ClosedAt), CloseReason: r.CloseReason, DeletedAt: ts(r.DeletedAt),
 		BlockedBy: nonNil(r.BlockedBy), Blocks: nonNil(r.Blocks), Unseen: r.Unseen,
-		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, WaitingOn: c.ref(r.WaitingOn),
+		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, WaitingOn: c.ref(r.WaitingOn),
 		URL: c.s.Cfg.OrgURL(c.p.Org.Slug) + "/tasks/" + r.ID,
 	}
 	if p := c.projects[r.ProjectID]; p != nil {
@@ -150,6 +157,12 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 	}
 	if r.Due != nil {
 		o.Due = r.Due.UTC().Format("2006-01-02")
+	}
+	if r.RunAt != "" {
+		o.Timezone = "UTC"
+		if m := c.members[cmp.Or(r.OnBehalfOf, r.CreatedBy)]; m != nil {
+			o.Timezone = cmp.Or(m.Timezone, "UTC")
+		}
 	}
 	if claimActive(r) {
 		o.ClaimedBy = c.ref(r.ClaimedBy)
@@ -590,6 +603,8 @@ type NewTask struct {
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"'me', 'owner', a name, email or id"`
 	Due        string   `json:"due,omitempty" jsonschema:"YYYY-MM-DD"`
 	Repeat     string   `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly"`
+	RunAt      string   `json:"run_at,omitempty" jsonschema:"HH:MM, for a repeating task assigned to an agent: when it starts on its due date, in your timezone"`
+	Paused     bool     `json:"paused,omitempty" jsonschema:"for a repeating task: don't start it on its own yet"`
 	Unassigned bool     `json:"unassigned,omitempty" jsonschema:"leave it unassigned on purpose (in the web app, new tasks otherwise go to their creator)"`
 	Labels     []string `json:"labels,omitempty"`
 	Parent     string   `json:"parent,omitempty" jsonschema:"parent task id"`
@@ -795,7 +810,7 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	}
 	nt := NewTask{
 		Title: r.Title, Body: r.Body, Project: r.ProjectID, Priority: &prio, Todos: todos,
-		Due: nextDue(r.Repeat, r.Due, today, day).Format("2006-01-02"), Labels: r.Labels, Repeat: r.Repeat,
+		Due: nextDue(r.Repeat, r.Due, today, day).Format("2006-01-02"), Labels: r.Labels, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused,
 	}
 	if m := c.members[r.AssigneeID]; m != nil && m.Status == "active" {
 		nt.Assignee = m.ID
@@ -884,6 +899,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	runAt, err := parseRunAt(nt.RunAt)
+	if err != nil {
+		return "", false, err
+	}
 	var parent, ext *string
 	if nt.Parent != "" {
 		pt, err := c.getTask(nt.Parent, false, false)
@@ -907,10 +926,10 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 			triage = &pending
 		}
 		_, err = c.tx.Exec(c.ctx, `INSERT INTO tasks (org_id, id, project_id, title, body, priority, assignee_id, due_at, labels,
-			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			parent_id, external_id, created_by, on_behalf_of, triage, triage_explicit, repeat, run_at, paused)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 			c.p.Org.ID, id, pr.ID, title, nt.Body, prio, assignee, due, cleanLabels(nt.Labels), parent, ext, c.p.Member.ID, c.p.onBehalfOf(),
-			triage, explicitFields(nt), repeat)
+			triage, explicitFields(nt), repeat, runAt, nt.Paused)
 		if db.IsUniqueViolation(err) {
 			if _, err := c.tx.Exec(c.ctx, `ROLLBACK TO SAVEPOINT create_task`); err != nil {
 				return "", false, err
@@ -983,6 +1002,8 @@ type UpdateTaskIn struct {
 	Labels   []string `json:"labels,omitempty" jsonschema:"replaces the label set"`
 	Project  string   `json:"project,omitempty" jsonschema:"move to this project"`
 	Repeat   *string  `json:"repeat,omitempty" jsonschema:"daily, weekdays, weekly, biweekly, monthly or yearly; empty string stops repeating"`
+	RunAt    *string  `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date; empty string for the start of the day"`
+	Paused   *bool    `json:"paused,omitempty" jsonschema:"true pauses a repeating task: it doesn't start on its own until this is false"`
 }
 
 type TaskResult struct {
@@ -1112,6 +1133,18 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		put("repeat", rp)
 		changed["repeat"] = rp
 	}
+	if in.RunAt != nil {
+		at, err := parseRunAt(*in.RunAt)
+		if err != nil {
+			return nil, err
+		}
+		put("run_at", at)
+		changed["run_at"] = at
+	}
+	if in.Paused != nil {
+		put("paused", *in.Paused)
+		changed["paused"] = *in.Paused
+	}
 	if in.Project != "" {
 		pr, err := c.resolveProject(in.Project)
 		if err != nil {
@@ -1171,7 +1204,7 @@ func (r *taskRow) revertable() map[string]any {
 		}
 	}
 	return map[string]any{"title": r.Title, "status": r.Status, "priority": r.Priority, "assignee_id": r.AssigneeID,
-		"due": due, "labels": cleanLabels(r.Labels), "repeat": r.Repeat, "project_id": r.ProjectID}
+		"due": due, "labels": cleanLabels(r.Labels), "repeat": r.Repeat, "run_at": r.RunAt, "paused": r.Paused, "project_id": r.ProjectID}
 }
 
 type ClaimTaskIn struct {

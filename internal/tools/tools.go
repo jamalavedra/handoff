@@ -155,6 +155,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "disable_triage", Description: "Admins: stop triaging new tasks."}, s.DisableTriage),
 		def(Tool{Name: "set_background_model", Description: "Admins: choose a model (often a cheaper one) for the agent's background jobs; empty base_url and model go back to the agent's own model."}, s.SetBackgroundModel),
 		def(Tool{Name: "set_monthly_token_cap", Description: "Admins: stop the agent's background jobs once the workspace's model calls this month reach this many tokens; 0 removes the cap."}, s.SetMonthlyTokenCap),
+		def(Tool{Name: "set_timezone", Description: "Set your own timezone; your automations run in it."}, s.SetTimezone),
+		def(Tool{Name: "clear_examples", Destructive: true, Description: "Move the example tasks a new workspace starts with to the trash."}, s.ClearExamples),
 		def(Tool{Name: "get_assistant", ReadOnly: true, Description: "Whether the in-app assistant is set up, and which agent it acts as."}, s.GetAssistant),
 		def(Tool{Name: "assistant_chat", Description: "Ask the workspace's assistant (the triage agent and model) to answer or act, given the conversation so far. It acts as that agent on your behalf."}, s.AssistantChat),
 		def(Tool{Name: "invite", Description: "Invite a person by email (admins)."}, s.Invite),

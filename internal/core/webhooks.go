@@ -291,15 +291,13 @@ func (s *Service) DeliverWebhooks(ctx context.Context) {
 func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 	var takeOns []replyJob
 	err := s.DB.InOrg(ctx, org, func(tx pgx.Tx) error {
-		// An automation assigned to an agent Handoff runs that came due (UTC) is handed to it once, as Run now
+		// An automation assigned to an agent Handoff runs that came due is handed to it once, as Run now
 		// does; an occurrence that already had a take-on (run now, or handed over) isn't run again.
-		// shortcut: UTC dates, no workspace timezone or time of day yet (#89).
 		rows, err := tx.Query(ctx, `INSERT INTO chat_replies (org_id, task_id, author_id, kind, agent_id, trigger)
 			SELECT t.org_id, t.id, t.created_by, 'take_on', t.assignee_id, 'schedule'
 			FROM tasks t JOIN `+hostedAgents+` ts ON ts.org_id = t.org_id AND ts.agent_id = t.assignee_id
 			JOIN members m ON m.org_id = t.org_id AND m.id = t.assignee_id AND m.status = 'active'
-			WHERE t.deleted_at IS NULL AND t.repeat <> '' AND t.status NOT IN ('done', 'cancelled') AND t.due_at IS NOT NULL
-				AND t.due_at < (now() AT TIME ZONE 'UTC')::date + 1
+			WHERE t.deleted_at IS NULL AND t.repeat <> '' AND t.status NOT IN ('done', 'cancelled') AND `+startsNow+`
 				AND NOT EXISTS (SELECT 1 FROM chat_replies r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.kind = 'take_on')
 			ON CONFLICT DO NOTHING RETURNING id::text`)
 		if err != nil {
@@ -312,12 +310,11 @@ func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 		for _, id := range ids {
 			takeOns = append(takeOns, replyJob{org: org, id: id})
 		}
-		// Due today (UTC) and assigned to an agent with a webhook: one "due" notification per agent and due date.
+		// Due and assigned to an agent with a webhook: one "due" notification per agent and due date.
 		if _, err := tx.Exec(ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt)
 			SELECT t.org_id, t.assignee_id, 'due', t.id, t.created_by, to_char(t.due_at, 'YYYY-MM-DD')
 			FROM tasks t JOIN agent_webhooks w ON w.org_id = t.org_id AND w.agent_id = t.assignee_id
-			WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND t.due_at IS NOT NULL
-				AND t.due_at < (now() AT TIME ZONE 'UTC')::date + 1
+			WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND `+startsNow+`
 				AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.org_id = t.org_id AND n.task_id = t.id AND n.kind = 'due'
 					AND n.member_id = t.assignee_id AND n.excerpt = to_char(t.due_at, 'YYYY-MM-DD'))
 			ON CONFLICT (org_id, member_id, task_id, excerpt) WHERE kind = 'due' DO NOTHING`); err != nil {

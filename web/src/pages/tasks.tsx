@@ -22,6 +22,7 @@ import { completedText, patchTask, reopen, undoableClose, useChangeFlash, useTri
 import { Skeleton } from "@/components/ui/skeleton";
 import { progressLabel } from "../todos";
 import { eventDetail, revertable, verb, type Names } from "../events";
+import { ExamplesBar, FirstRun } from "../components/first-run";
 import { NewNote, ProjectNotes, useProjectNotes } from "./notes";
 import { useSelection } from "../hooks/use-selection";
 
@@ -142,10 +143,13 @@ export function MyTasksPage() {
     <RowLook.Provider value={prefs}>
       <PageHeader title="My tasks"><TaskToolbar prefs={prefs} onChange={setPrefs} query={query} onQuery={setQuery} view={view} onView={setView} link="/" /></PageHeader>
       <InlineNewTask />
-      {board ? (
+      <ExamplesBar tasks={q.data?.tasks} />
+      {q.data?.tasks.length === 0 && !board ? (
+        <FirstRun />
+      ) : board ? (
         <Board tasks={q.data && filterTasks(q.data.tasks, prefs.filter, undefined, query)} done={completed} />
       ) : (
-        <ArrangedList tasks={q.data?.tasks} prefs={prefs} query={query} onClear={() => { setPrefs({ filter: emptyFilter }); setQuery(""); }} empty="Nothing assigned to you. Agents can assign tasks to you too." />
+        <ArrangedList tasks={q.data?.tasks} prefs={prefs} query={query} onClear={() => { setPrefs({ filter: emptyFilter }); setQuery(""); }} empty="" />
       )}
       {!board && prefs.showDone && !!completed?.length && (
         <section className="mt-8" aria-label="Completed">

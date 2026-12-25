@@ -31,6 +31,7 @@ import { AssistantFab, AssistantPanel, AssistantProvider, clearAssistant, useAss
 import { TabsProvider, TabStrip, useOpenInTab } from "./components/tabs";
 import { SelectionProvider, useTaskDrop } from "./hooks/use-selection";
 import { useBulkActions } from "./hooks/use-bulk";
+import { useFirstTimezone } from "./hooks/use-timezone";
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchInterval: 30000, retry: false, staleTime: 2000 } } });
 
@@ -147,6 +148,7 @@ function Badge({ n }: { n: number }) {
 }
 
 function Layout({ me }: { me: Me }) {
+  useFirstTimezone(me);
   useLive(true);
   useNotificationToasts();
   useUndoKeys();

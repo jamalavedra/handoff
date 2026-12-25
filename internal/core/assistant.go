@@ -455,8 +455,8 @@ You can look things up and make changes with the tools. Every change is made by 
 
 func (a *assistantRun) systemPrompt(ctx context.Context, in AssistantChatIn) (string, error) {
 	var b strings.Builder
-	now := time.Now().UTC()
 	who := a.p.Member
+	now := who.now()
 	fmt.Fprintf(&b, assistantPrompt, a.agent.Member.Name, a.p.Org.Name, who.Name, who.ID, now.Format("2006-01-02"), now.Weekday(), who.Name, who.ID)
 	b.WriteString(a.s.appsNote(a.p, a.apps, in.shared))
 	projects, err := a.s.ListProjects(ctx, a.agent, struct{}{})
@@ -816,10 +816,15 @@ type briefTask struct {
 	Assignee string   `json:"assignee,omitempty"`
 	Due      string   `json:"due,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
+	Waiting  string   `json:"waiting_on,omitempty"`
+	Closed   string   `json:"closed_at,omitempty"`
 }
 
 func brief(t TaskOut) briefTask {
-	b := briefTask{ID: t.ID, Title: t.Title, Status: t.Status, Priority: t.Priority, Project: t.Project, Due: t.Due, Labels: t.Labels}
+	b := briefTask{ID: t.ID, Title: t.Title, Status: t.Status, Priority: t.Priority, Project: t.Project, Due: t.Due, Labels: t.Labels, Closed: t.ClosedAt}
+	if t.WaitingOn != nil {
+		b.Waiting = t.WaitingOn.Name
+	}
 	if t.Assignee != nil {
 		b.Assignee = t.Assignee.Name
 	}
@@ -849,7 +854,7 @@ func (a *assistantRun) search(ctx context.Context, raw json.RawMessage) (any, *A
 	}
 	before := in.DueBefore
 	if in.Overdue {
-		before = time.Now().UTC().Format("2006-01-02")
+		before = a.p.Member.now().Format("2006-01-02")
 	}
 	// One extra row says whether there is more to page through.
 	limit := clampLimit(in.Limit, 20, 50)

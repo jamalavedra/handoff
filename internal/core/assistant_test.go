@@ -269,6 +269,7 @@ func TestAssistantOnlyAllowlistedTools(t *testing.T) {
 		t.Fatalf("trash result: %s", res)
 	}
 	res, err := e.s.SearchTasks(e.ctx, admin, core.SearchTasksIn{})
+	res.Tasks = slices.DeleteFunc(res.Tasks, func(tk core.TaskOut) bool { return tk.Repeat != "" }) // the daily briefing
 	if err != nil || len(res.Tasks) != 1 || res.Tasks[0].Title != "keep me" {
 		t.Fatalf("tasks after refused calls: %+v %v", res.Tasks, err)
 	}

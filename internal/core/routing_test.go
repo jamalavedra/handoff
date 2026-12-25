@@ -317,6 +317,9 @@ func checkRamble(t *testing.T, e *env, admin *core.Principal) {
 			if tk.Triage == "pending" {
 				return false
 			}
+			if tk.Repeat != "" {
+				continue // the daily briefing that comes with the agent
+			}
 			owners[tk.Title] = ""
 			if tk.Assignee != nil {
 				owners[tk.Title] = tk.Assignee.Name

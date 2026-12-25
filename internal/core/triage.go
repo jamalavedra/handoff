@@ -39,11 +39,12 @@ type TriageOut struct {
 	HasCredential bool       `json:"has_credential"`
 	UpdatedAt     string     `json:"updated_at,omitempty"`
 	// The background model, when one is set; otherwise background jobs use the model above.
-	BackgroundBaseURL       string    `json:"background_base_url,omitempty"`
-	BackgroundModel         string    `json:"background_model,omitempty"`
-	BackgroundHasCredential bool      `json:"background_has_credential,omitempty" jsonschema:"it has its own key; without one it uses the agent's key, for the agent's endpoint only"`
-	MonthlyTokenCap         int64     `json:"monthly_token_cap,omitempty"`
-	Usage                   *UsageOut `json:"usage,omitempty" jsonschema:"this month's model calls"`
+	BackgroundBaseURL       string       `json:"background_base_url,omitempty"`
+	BackgroundModel         string       `json:"background_model,omitempty"`
+	BackgroundHasCredential bool         `json:"background_has_credential,omitempty" jsonschema:"it has its own key; without one it uses the agent's key, for the agent's endpoint only"`
+	MonthlyTokenCap         int64        `json:"monthly_token_cap,omitempty"`
+	Usage                   *UsageOut    `json:"usage,omitempty" jsonschema:"this month's model calls"`
+	Briefing                *BriefingOut `json:"briefing,omitempty" jsonschema:"the daily briefing automation; paused until someone turns it on"`
 }
 
 type SetTriageIn struct {
@@ -85,7 +86,10 @@ func (c *call) triageOut() (TriageOut, error) {
 	if limit != nil {
 		out.MonthlyTokenCap = *limit
 	}
-	out.Usage, err = c.usageOut()
+	if out.Usage, err = c.usageOut(); err != nil {
+		return out, err
+	}
+	out.Briefing, err = c.briefingOut()
 	return out, err
 }
 
@@ -149,12 +153,21 @@ func (s *Service) SetTriage(ctx context.Context, p *Principal, in SetTriageIn) (
 				return errf(ErrInvalid, "enter the API key or OAuth token for %s", base)
 			}
 		}
+		had, err := c.triageEnabled()
+		if err != nil {
+			return err
+		}
 		_, err = c.tx.Exec(c.ctx, `INSERT INTO triage_settings (org_id, agent_id, base_url, model, credential, updated_by, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, now())
 			ON CONFLICT (org_id) DO UPDATE SET agent_id = $2, base_url = $3, model = $4, credential = $5, updated_by = $6, updated_at = now()`,
 			p.Org.ID, m.ID, base, model, sealed, p.Member.ID)
 		if err != nil {
 			return err
+		}
+		if !had {
+			if err := c.welcomeAgent(m); err != nil {
+				return err
+			}
 		}
 		out, err = c.triageOut()
 		return err
