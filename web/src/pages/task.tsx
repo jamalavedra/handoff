@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, UserPlus, X } from "lucide-react";
+import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, UserPlus, Waypoints, X } from "lucide-react";
 import { TaskLink } from "../components/tasklink";
 import { TaskText, Todos } from "../components/todos";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { RelatedTasks } from "../components/related";
 import { Presence } from "../components/presence";
 import { ShareDialog, SharedWith } from "../components/share";
 import { useWatch } from "../hooks/use-watch";
@@ -170,6 +171,7 @@ function TaskView({ id }: { id: string }) {
   const [picking, setPicking] = useState<Extra | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [relating, setRelating] = useState(false);
   // markLocal: our own edits shouldn't flash the row as "changed elsewhere".
   // A patch can name its task: a body draft saved as the view switches tasks still belongs to the old one.
   // Edits go on the ⌘Z history with their old values. While the editor has focus, ⌘Z is its own undo.
@@ -274,6 +276,7 @@ function TaskView({ id }: { id: string }) {
                   <MenuItem icon={Flag} onClick={() => { done(); setPicking("priority"); }}>Priority…</MenuItem>
                   <MenuItem icon={RepeatIcon} onClick={() => { done(); setPicking("repeat"); }}>Repeat…</MenuItem>
                   <MenuItem icon={Folder} onClick={() => { done(); setPicking("project"); }}>Move to project…</MenuItem>
+                  <MenuItem icon={Waypoints} onClick={() => { done(); setRelating(true); }}>Add related task…</MenuItem>
                   <div role="separator" className="my-1 h-px bg-border" />
                 </>
               )}
@@ -370,6 +373,8 @@ function TaskView({ id }: { id: string }) {
       </section>
       )}
 
+
+      <RelatedTasks task={id} related={t.related ?? []} locked={locked} picking={relating} setPicking={setRelating} />
 
       {/* The chat lives in the assistant panel, beside the task; this opens it there. */}
       {!chatShown && <ChatPreview

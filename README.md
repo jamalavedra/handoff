@@ -11,7 +11,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 ## What's in it
 
 **Tasks and notes**
-- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
+- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats, dependencies and related tasks. Finished work is Done; work that won't happen is archived from the ⋯ menu.
 - **Projects** are company-wide or private, with a list and a board. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
 - **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
 - **Presence**: who is looking at a task or note right now, and when others last opened it.

@@ -124,7 +124,7 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "list_notes", Agent: true, ReadOnly: true, Description: "Notes in the projects you can see, newest first: the team's context for a project. Filter by project or text; page with offset. Bodies are left out; read one with get_note."}, s.ListNotes),
 		def(Tool{Name: "trash_note", Agent: true, Destructive: true, Description: "Move a note to the trash (restorable with restore_note)."}, s.TrashNote),
 		def(Tool{Name: "restore_note", Agent: true, Description: "Bring a note back from the trash."}, s.RestoreNote),
-		def(Tool{Name: "link_tasks", Agent: true, Description: "Say that one task (blocked) can't start until another (blocker) is finished. Set remove=true to undo."}, s.Link),
+		def(Tool{Name: "link_tasks", Agent: true, Description: "Say that one task (blocked) can't start until another (blocker) is finished, or with type=related that two tasks belong together. Set remove=true to undo."}, s.Link),
 		def(Tool{Name: "trash_task", Agent: true, Destructive: true, Description: "Move a task to the trash (restorable for 30 days). Some agents need a person to approve; then this returns pending_approval and nothing is deleted yet."}, s.Trash),
 		def(Tool{Name: "restore_task", Agent: true, Description: "Bring a task back from the trash."}, s.Restore),
 		def(Tool{Name: "revert_change", Agent: true, Description: "Undo one change to a task or note by its event id from get_task's or get_note's history: puts back the old title, text, status, due date, todo and so on, or takes back a trash or restore. Fails if the field changed again since. Agents can only revert their own changes. Use it when a person asks to undo a change."}, s.RevertChange),

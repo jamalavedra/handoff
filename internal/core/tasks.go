@@ -53,6 +53,7 @@ type TaskOut struct {
 	DeletedAt      string        `json:"deleted_at,omitempty"`
 	BlockedBy      []string      `json:"blocked_by"`
 	Blocks         []string      `json:"blocks"`
+	Related        []TaskRef     `json:"related,omitempty" jsonschema:"tasks linked as related, only from get_task"`
 	Ready          bool          `json:"ready"`
 	Unseen         bool          `json:"unseen,omitempty" jsonschema:"someone else changed it since you last opened it"`
 	Triage         string        `json:"triage,omitempty" jsonschema:"pending while the workspace's triage agent evaluates it, then done or failed"`
@@ -527,6 +528,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		out.Task = c.out(r, true)
 		out.Task.Unseen = false
 		if out.Task.Todos, err = c.todos(r.ID); err != nil {
+			return err
+		}
+		if out.Task.Related, err = c.related(r.ID); err != nil {
 			return err
 		}
 		// The assistant reads for someone else: the agent's own seen marks, alerts and presence stay as they are.
@@ -1550,9 +1554,10 @@ func excerpt(s string) string {
 }
 
 type LinkIn struct {
-	Blocker string `json:"blocker" jsonschema:"task that must finish first"`
-	Blocked string `json:"blocked" jsonschema:"task that waits for it"`
-	Remove  bool   `json:"remove,omitempty" jsonschema:"remove the dependency instead"`
+	Blocker string `json:"blocker" jsonschema:"task that must finish first; with type=related, either task"`
+	Blocked string `json:"blocked" jsonschema:"task that waits for it; with type=related, the other task"`
+	Type    string `json:"type,omitempty" jsonschema:"blocks (default), or related: worth seeing together, neither waits on the other"`
+	Remove  bool   `json:"remove,omitempty" jsonschema:"remove the link instead"`
 }
 
 type LinkOut struct {
@@ -1565,6 +1570,15 @@ func (s *Service) Link(ctx context.Context, p *Principal, in LinkIn) (LinkOut, e
 	err := s.run(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
+		}
+		switch in.Type {
+		case "", "blocks":
+		case "related":
+			var err error
+			out, err = c.relate(in)
+			return err
+		default:
+			return errf(ErrInvalid, "type must be blocks or related")
 		}
 		if in.Remove {
 			a, err := c.getTask(in.Blocker, false, false)

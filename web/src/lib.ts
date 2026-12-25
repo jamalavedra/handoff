@@ -63,6 +63,8 @@ export type Task = {
   deleted_at?: string;
   blocked_by: string[];
   blocks: string[];
+  // linked as related, from either side (only from get_task)
+  related?: TaskRef[];
   ready: boolean;
   unseen?: boolean;
   // pending while the workspace's triage agent evaluates a new task.
@@ -75,6 +77,8 @@ export type Task = {
   todos?: Todo[];
   todo_progress?: TodoProgress;
 };
+
+export type TaskRef = Pick<Task, "id" | "title" | "status">;
 
 // A note is a markdown document inside a project: the team's context for it, which the agent reads too.
 export type Note = {
