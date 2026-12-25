@@ -230,7 +230,7 @@ func TestCaptureReadsOnce(t *testing.T) {
 		var res string
 		_ = e.s.DB.InOrg(e.ctx, admin.Org.ID, func(tx pgx.Tx) error {
 			return tx.QueryRow(e.ctx, `SELECT result ? 'skipped' OR (result->>'added')::int = 0, result::text FROM agent_jobs
-				WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY created_at DESC LIMIT 1`, task.ID).Scan(&skipped, &res)
+				WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY result::text <> '{}' DESC, created_at DESC LIMIT 1`, task.ID).Scan(&skipped, &res)
 		})
 		if skipped {
 			break
