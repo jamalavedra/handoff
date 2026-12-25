@@ -110,7 +110,7 @@ export type Note = {
   url: string;
 };
 
-export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; members?: string[]; properties?: Property[] };
+export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; personal?: boolean; members?: string[]; properties?: Property[] };
 
 export type Permissions = { projects: string[]; actions: string[]; approval: string[] };
 

@@ -291,6 +291,7 @@ export function ProjectsPage() {
           <Link key={p.id} to="/projects/$id" params={{ id: p.id }} className="flex items-center justify-between border-b border-border px-4 py-3 last:border-0 hover:bg-muted">
             <div>
               <div className="flex items-center gap-1.5 text-sm font-medium">{p.visibility === "private" && <Lock className="size-3.5 text-muted-foreground/70" />}{projectName(p)}</div>
+              {p.personal && <div className="text-xs text-muted-foreground">Only you</div>}
               {p.members && <div className="text-xs text-muted-foreground">{p.members.join(", ")}</div>}
             </div>
             <span className="text-sm text-muted-foreground">{p.open_tasks} open</span>
@@ -311,16 +312,17 @@ function ProjectView({ id, page }: { id: string; page?: SavedView }) {
   const search = useSearch({ strict: false }) as { tab?: string; view?: string };
   const views = useViews();
   const mine = views.data?.views.filter((v) => v.project_id === id && !v.page) ?? [];
-  const active = mine.find((v) => v.id === search.view);
+  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
+  const p = projects.data?.projects.find((x) => x.id === id);
+  // A list that fills itself opens as its board; "all" is the plain list.
+  const active = mine.find((v) => v.id === search.view) ?? (p?.personal && !search.view ? mine[0] : undefined);
   const view = useListView(page?.id ?? id, page ? `/pages/${page.id}` : `/projects/${id}`, (page ?? active)?.config, active?.id);
   const { prefs } = view;
   const showDone = prefs.show_done;
   const people = usePeople();
   const done = useQuery({ queryKey: ["tasks", "project", id, "done"], enabled: prefs.layout === "board" && byStatus(prefs), queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { project: id, status: ["done"], sort: "recent", limit: 20 }) });
-  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
   const range = dueQuery(prefs.filter.due);
   const q = useQuery({ queryKey: ["tasks", "project", id, showDone, range], queryFn: () => allTasks({ project: id, include_done: showDone, ...range }), placeholderData: (prev, last) => (last?.queryKey[2] === id ? prev : undefined) });
-  const p = projects.data?.projects.find((x) => x.id === id);
   const invalidate = useInvalidate();
   const setEmoji = useMutation({ mutationFn: (emoji: string) => api.tool("update_project", { project: id, emoji }), onSuccess: invalidate });
   // Tasks or the project's notes, kept in the address so Back from a note lands on the notes.
@@ -333,7 +335,7 @@ function ProjectView({ id, page }: { id: string; page?: SavedView }) {
   const [editingProperties, setEditingProperties] = useState(false);
   const properties = p?.properties ?? [];
   // A saved view's look arrives with the views: until then the list would show in another one.
-  const ready = page || !search.view || !views.isLoading;
+  const ready = page || !(views.isLoading || projects.isLoading);
   const [saving, setSaving] = useState(false);
   return (
     <Look prefs={prefs} properties={properties}>
@@ -350,7 +352,7 @@ function ProjectView({ id, page }: { id: string; page?: SavedView }) {
       <ErrorText error={setEmoji.error} />
       {notesTab ? <><ErrorText error={notes.error} /><ProjectNotes notes={notes.notes} more={notes.hasNextPage ? () => notes.fetchNextPage() : undefined} loadingMore={notes.isFetchingNextPage} /></> : (
         <>
-          {page ? <PageBar page={page} view={view} /> : <ViewBar project={id} views={mine} active={active} view={view} />}
+          {page ? <PageBar page={page} view={view} /> : <ViewBar project={id} views={mine} active={active} view={view} all={p?.personal ? "all" : undefined} />}
           <InlineNewTask project={id} />
           <Tasks tasks={ready ? q.data?.tasks : undefined} done={done.data?.tasks} view={view} ctx={{ properties, people }} query={query} onQuery={setQuery} empty="No tasks here yet." table={{ project: id, onAddProperty: () => setEditingProperties(true) }} />
         </>

@@ -37,6 +37,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Its work is visible**: live steps while it works, a trace under each reply ("Looked up Web search · 3 steps"), 👀 → ✅ on the message it answered, and a notification when it's done.
 - **Connections** to remote MCP servers give it tools: a free web search in one click, or your own servers with OAuth sign-in. Read-only tools are on by default; destructive ones can't be switched on.
 - **Blocks** let it show **images** and **maps** under its messages. The server checks what's shown: a picture is the cited page's own image, served through this server; places are located with OpenStreetMap. Each block kind is a small plugin (`internal/core/blocks.go` and `web/src/blocks/`).
+- **Lists that fill themselves**: in Settings → Apps, one click turns a person's own email, meeting notes or messages into a private project that only they see, not even admins: a board of what needs their reply, what they wait on and what's important. It reads every half hour with the background model, quotes and links each source, closes what they answered elsewhere, and follows the notes they write in the project.
 - Everyone also gets a private **assistant** (⌘J) that acts as that agent for them and can only see and change what they can.
 
 **For agents and admins**

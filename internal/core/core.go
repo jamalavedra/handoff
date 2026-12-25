@@ -317,6 +317,9 @@ func seesProject(pr *Project, human, m *Member) bool {
 		return false
 	}
 	ok := pr.Visibility == "company" || human.Role == "admin" || slices.Contains(pr.memberIDs, human.ID) || pr.createdBy == human.ID
+	if pr.privateTo != "" {
+		ok = pr.privateTo == human.ID
+	}
 	if m.IsAgent() {
 		perm := m.Permissions.Projects
 		ok = ok && (slices.Contains(perm, "*") || slices.Contains(perm, pr.ID))

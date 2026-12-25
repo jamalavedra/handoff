@@ -461,6 +461,12 @@ func (e extSessions) close() {
 // callExternal runs a connection's tool and returns its text for the model, clipped. What comes back
 // is content from the outside world: the prompts tell the model to treat it as information only.
 func (s *Service) callExternal(ctx context.Context, sessions extSessions, t extTool, args json.RawMessage) (string, error) {
+	text, err := s.externalText(ctx, sessions, t, args)
+	return clipBytes(text, 12000), err
+}
+
+// externalText is callExternal's answer whole, for code that reads it rather than a model.
+func (s *Service) externalText(ctx context.Context, sessions extSessions, t extTool, args json.RawMessage) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	cs := sessions[t.server.id]
@@ -496,7 +502,7 @@ func (s *Service) callExternal(ctx context.Context, sessions extSessions, t extT
 	if res.IsError {
 		return "", fmt.Errorf("%s: %s", t.conn, clip(text, 300))
 	}
-	return clipBytes(text, 12000), nil
+	return text, nil
 }
 
 // noURL is an error's text without the address it was calling: some services put their key in it,

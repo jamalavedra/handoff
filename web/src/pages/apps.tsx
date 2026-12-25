@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { api } from "../lib";
 import { Card, Empty, ErrorText } from "../components/app";
+import { Sources } from "../components/sources";
 import { ConfirmButton, IconTile, SettingsSection, StatusDot } from "../components/settings";
 import { Button } from "@/components/ui/button";
 import { SettingsHeader } from "./settings";
@@ -22,7 +23,7 @@ const icons: Record<ToolIcon, LucideIcon> = {
 type App = { slug: string; name: string; logo?: string; description?: string; connected: boolean; status?: string; tools: string[] };
 
 // AppsPage is where each person connects their own accounts (through Composio). Only their own chat
-// with the assistant reads them; nobody else's turns do.
+// with the assistant and their own lists read them; nobody else's turns do.
 export function AppsPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["apps"], queryFn: () => api.tool<{ enabled: boolean; apps: App[] }>("list_apps") });
@@ -43,6 +44,7 @@ export function AppsPage() {
   return (
     <>
       <SettingsHeader active="apps" />
+      {q.data?.enabled && <Sources connected={connected.map((a) => a.name)} />}
       <SettingsSection title="Your apps" description="Connect your own accounts so the assistant can use them when you ask: your email, calendar, files and messages. Only your requests use them. It reads on its own, but anything it would send, post or create waits as a card until you tap Send.">
         <ErrorText error={q.error} />
         {q.data && !q.data.enabled && (
