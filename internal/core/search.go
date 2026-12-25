@@ -136,7 +136,7 @@ func (s *Service) Search(ctx context.Context, p *Principal, in SearchIn) (Search
 	}
 	out.Tasks, out.Notes = tasks.Tasks, notes.Notes
 	err = s.run(ctx, p, func(c *call) error {
-		ids, err := c.matching("members", "coalesce(email, '')", "status <> 'revoked'", in.Query, limit)
+		ids, err := c.matching("members", "coalesce(email, '')", "status <> 'revoked' AND role <> 'guest'", in.Query, limit)
 		if err != nil {
 			return err
 		}

@@ -152,6 +152,7 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 		rows, err := c.tx.Query(ctx, `SELECT c.author_id::text, c.author_id::text = $2, m.name, c.body, c.created_at FROM comments c
 			JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
 			WHERE c.task_id = $1 AND c.created_at > coalesce($3, '-infinity'::timestamptz)
+				AND m.role <> 'guest' -- someone from outside doesn't get to teach it anything
 			ORDER BY c.created_at ASC LIMIT 40`, j.Task, st.AgentID, capturedAt)
 		if err != nil {
 			return err

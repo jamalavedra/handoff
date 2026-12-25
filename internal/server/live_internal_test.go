@@ -43,3 +43,24 @@ func TestForViewer(t *testing.T) {
 		t.Errorf("moved: %+v %v", out, ok)
 	}
 }
+
+func TestForGuest(t *testing.T) {
+	shared := map[string]bool{"x-1": true}
+	for name, m := range map[string]liveMsg{
+		"another task":        {Kind: "event", Task: "x-2", Project: "p1"},
+		"workspace event":     {Kind: "event"},
+		"a note":              {Kind: "presence", Note: "x-n1", Project: "p1"},
+		"the agent's steps":   {Kind: "progress", Task: "x-1", Project: "p1", Turn: "t"},
+		"someone's sidebar":   {Kind: "sidebar", Member: "you"},
+		"a kind added later":  {Kind: "files", Task: "x-1"},
+		"meant for one other": {Kind: "event", Task: "x-1", Member: "you"},
+	} {
+		if out, ok := forGuest(m, shared); ok {
+			t.Errorf("%s reached a guest: %+v", name, out)
+		}
+	}
+	out, ok := forGuest(liveMsg{Kind: "event", Task: "x-1", Project: "p1", FromProject: "p0", Actor: "a"}, shared)
+	if !ok || out.Task != "x-1" || out.Actor != "" {
+		t.Errorf("shared task: %+v %v", out, ok)
+	}
+}

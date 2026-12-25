@@ -176,7 +176,7 @@ func (c *call) outs(rs []*taskRow) []TaskOut {
 
 // getTask loads a visible task; trashed tasks only when includeDeleted.
 func (c *call) getTask(id string, includeDeleted bool, forUpdate bool) (*taskRow, error) {
-	q := "t.id = $1 AND t.project_id = ANY($2::uuid[])"
+	q := "t.id = $1 AND (t.project_id = ANY($2::uuid[]) OR t.id = ANY($3))"
 	if !includeDeleted {
 		q += " AND t.deleted_at IS NULL"
 	}
@@ -186,7 +186,7 @@ func (c *call) getTask(id string, includeDeleted bool, forUpdate bool) (*taskRow
 			return nil, err
 		}
 	}
-	rs, err := c.queryTasks(q, strings.TrimSpace(id), c.visible)
+	rs, err := c.queryTasks(q, strings.TrimSpace(id), c.visible, c.shared)
 	if err != nil {
 		return nil, err
 	}
@@ -514,11 +514,12 @@ type TaskDetailOut struct {
 	Comments []CommentOut `json:"comments"`
 	Events   []EventOut   `json:"events"`
 	Here     []HereOut    `json:"here" jsonschema:"others who have this task open right now"`
+	Viewed   []ViewedOut  `json:"viewed,omitempty" jsonschema:"for people: when others last opened it"`
 }
 
 func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskDetailOut, error) {
 	out := TaskDetailOut{Comments: []CommentOut{}, Events: []EventOut{}}
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		r, err := c.getTask(in.ID, true, false)
 		if err != nil {
 			return err
@@ -546,7 +547,10 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 				return err
 			}
 		}
-		if out.Here, err = c.here(r.ID); err != nil {
+		if out.Here, err = c.here("presence", "task_id", r.ID); err != nil {
+			return err
+		}
+		if out.Viewed, err = c.viewed("task", r.ID); err != nil {
 			return err
 		}
 		rows, err := c.tx.Query(c.ctx, `SELECT c.id, c.author_id::text, coalesce(c.on_behalf_of::text, ''), c.body, c.created_at, c.lookups, c.activity, c.options, c.blocks,
@@ -581,6 +585,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		slices.Reverse(out.Events)
 		return err
 	})
+	if p.IsGuest() {
+		out = guestView(out)
+	}
 	return out, err
 }
 
@@ -1411,7 +1418,7 @@ func clipQuote(s string) string {
 }
 
 func (s *Service) Comment(ctx context.Context, p *Principal, in CommentIn) (TaskDetailOut, error) {
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
 		}
@@ -1499,7 +1506,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 	}
 	// A person talking to the workspace's own agent (by @mention, or on a task it owns) gets an answer
 	// from it in this chat, once this comment is committed.
-	if !c.p.Member.IsAgent() {
+	if !c.p.Member.IsAgent() && !c.p.IsGuest() {
 		var agentID string
 		err := c.tx.QueryRow(c.ctx, `SELECT agent_id::text FROM triage_settings`).Scan(&agentID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -1771,7 +1778,7 @@ type ReactOut struct {
 // React toggles the caller's emoji on a comment.
 func (s *Service) React(ctx context.Context, p *Principal, in ReactIn) (ReactOut, error) {
 	var out ReactOut
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
 		}
@@ -1787,7 +1794,9 @@ func (s *Service) React(ctx context.Context, p *Principal, in ReactIn) (ReactOut
 		if err != nil {
 			return err
 		}
-		if _, err := c.getTask(taskID, false, false); err != nil {
+		if _, err := c.getTask(taskID, false, false); IsCode(err, ErrNotFound) {
+			return errf(ErrNotFound, "no comment %q", in.Comment) // which task it's on is not the caller's to know
+		} else if err != nil {
 			return err
 		}
 		// Toggles of the same reaction take turns, so each one sees the last one's result.

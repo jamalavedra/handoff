@@ -191,6 +191,9 @@ func (r actionRow) shown(mine bool) ActionOut {
 // GetAppAction is an action's card as it stands. Its owner sees it, and so does anyone who can see
 // the task it was prepared on.
 func (s *Service) GetAppAction(ctx context.Context, p *Principal, in ActionIDIn) (ActionOut, error) {
+	if p.IsGuest() {
+		return ActionOut{}, ErrGuest // it's someone's own account, even on a task shared with the guest
+	}
 	var r actionRow
 	err := s.DB.InOrg(ctx, p.Org.ID, func(tx pgx.Tx) error {
 		var err error

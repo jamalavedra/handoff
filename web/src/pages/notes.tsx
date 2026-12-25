@@ -4,6 +4,9 @@ import { Link, useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack
 import { ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ago, api, cn, type Event, type Note } from "../lib";
+import type { Here, Viewed } from "../presence";
+import { useWatch } from "../hooks/use-watch";
+import { Presence } from "../components/presence";
 import { Card, Empty, ErrorText } from "../components/app";
 import { DocEditor } from "../components/editor";
 import { undoable } from "../components/feedback";
@@ -16,7 +19,7 @@ import { EventLine } from "./tasks";
 // Notes are markdown documents inside a project: what the team knows about it. They're made from the
 // project's Notes tab, and the workspace's agent reads them as context for the project's tasks.
 
-type NoteDetail = { note: Note; events: Event[] };
+type NoteDetail = { note: Note; events: Event[]; here?: Here[]; viewed?: Viewed[] };
 
 const pageSize = 100;
 
@@ -129,6 +132,7 @@ export function NotePage() {
   const canGoBack = useCanGoBack();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["note", id], queryFn: () => api.tool<NoteDetail>("get_note", { id }) });
+  useWatch("watch_note", id);
   const [menu, setMenu] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const update = useMutation({
@@ -172,6 +176,7 @@ export function NotePage() {
           <span className="mx-1.5">/</span>Notes
           {locked && <span className="ml-2 font-medium text-red-600">In trash</span>}
         </span>
+        <Presence here={q.data.here} viewed={q.data.viewed} />
         <button onClick={copy} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Copy link" title="Copy link">
           <Link2 className="size-4" />
         </button>

@@ -35,7 +35,8 @@ export const api = {
   tool: <T>(name: string, input: unknown = {}) => req<T>("POST", `/api/tools/${name}`, input),
 };
 
-export type MemberRef = { id: string; name: string; kind: "human" | "agent" };
+// guest: someone from outside the workspace, who sees only the tasks shared with them.
+export type MemberRef = { id: string; name: string; kind: "human" | "agent"; guest?: boolean };
 
 export type Task = {
   id: string;

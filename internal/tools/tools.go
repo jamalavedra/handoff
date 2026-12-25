@@ -19,7 +19,10 @@ type Tool struct {
 	Name        string
 	Description string
 	// Agent tools are exposed over MCP; the rest are web-only.
-	Agent       bool
+	Agent bool
+	// Guest tools are the only ones a guest may call: they must reach nothing but the tasks shared with
+	// them (see core/guests.go). server_test lists them.
+	Guest       bool
 	ReadOnly    bool
 	Destructive bool
 	// UI shows the result as an interactive task card in hosts that support MCP Apps.
@@ -45,6 +48,13 @@ func Public(err error) error {
 }
 
 func def[In, Out any](t Tool, fn func(context.Context, *core.Principal, In) (Out, error)) *Tool {
+	run := func(ctx context.Context, p *core.Principal, in In) (Out, error) {
+		if p.IsGuest() && !t.Guest {
+			var zero Out
+			return zero, core.ErrGuest
+		}
+		return fn(ctx, p, in)
+	}
 	t.call = func(ctx context.Context, p *core.Principal, raw json.RawMessage) (any, error) {
 		var in In
 		if len(raw) > 0 && string(raw) != "null" {
@@ -52,7 +62,7 @@ func def[In, Out any](t Tool, fn func(context.Context, *core.Principal, In) (Out
 				return nil, &core.Error{Code: core.ErrInvalid, Msg: "invalid input: " + err.Error()}
 			}
 		}
-		out, err := fn(ctx, p, in)
+		out, err := run(ctx, p, in)
 		if err != nil {
 			return nil, Public(err)
 		}
@@ -74,7 +84,7 @@ func def[In, Out any](t Tool, fn func(context.Context, *core.Principal, In) (Out
 	}
 	t.add = func(s *mcp.Server, p *core.Principal) {
 		mcp.AddTool(s, mt, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-			out, err := fn(ctx, p, in)
+			out, err := run(ctx, p, in)
 			if err != nil {
 				var zero Out
 				return nil, zero, Public(err)
@@ -95,7 +105,7 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "get_context", Agent: true, ReadOnly: true, Description: "Call this first. Returns who you are, the workspace, its projects, tasks assigned to you (and to the person you act for), tasks you have claimed, the top ready tasks, and the rules for using Handoff."}, s.GetContext),
 		def(Tool{Name: "list_ready", Agent: true, ReadOnly: true, Description: "Tasks that can be started now: open, not claimed by anyone, and with every blocker finished. Sorted by priority then due date."}, s.ListReady),
 		def(Tool{Name: "search_tasks", Agent: true, ReadOnly: true, Description: "Find tasks by text (best match first), project, status, assignee or label. By default excludes done and archived tasks. Set trashed=true to list the trash."}, s.SearchTasks),
-		def(Tool{Name: "get_task", Agent: true, UI: true, ReadOnly: true, Description: "One task with its text, todos (with their ids and results), dependencies, comments and history of who changed what."}, s.GetTask),
+		def(Tool{Name: "get_task", Agent: true, Guest: true, UI: true, ReadOnly: true, Description: "One task with its text, todos (with their ids and results), dependencies, comments and history of who changed what."}, s.GetTask),
 		def(Tool{Name: "list_projects", Agent: true, ReadOnly: true, Description: "Projects you can see, with their open task counts."}, s.ListProjects),
 		def(Tool{Name: "list_members", Agent: true, ReadOnly: true, Description: "People and agents in this workspace, for assigning tasks."}, s.ListMembers),
 		def(Tool{Name: "create_tasks", Agent: true, UI: true, Description: "Create 1-50 tasks in one call, each with a short plain-text body and optional todos (its steps). Give each an external_id so retrying never creates duplicates. blocked_by can reference other tasks in the same call by their external_id. Ask the user before creating more than a few."}, s.CreateTasks),
@@ -103,8 +113,8 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "claim_task", Agent: true, Description: "Take a ready task so nobody else works on it, for lease_minutes (default 60). Fails if someone else holds it or a blocker is unfinished. Claim again to extend."}, s.ClaimTask),
 		def(Tool{Name: "release_task", Agent: true, Description: "Give a claimed task back without finishing it, optionally with a note on where you left off."}, s.ReleaseTask),
 		def(Tool{Name: "close_task", Agent: true, UI: true, Description: "Mark a task done (or archived, when it won't be done) with a short reason. Returns tasks that became ready because of it."}, s.CloseTask),
-		def(Tool{Name: "react", Agent: true, Description: "Toggle an emoji reaction on a comment, e.g. ✅ to acknowledge a request or 👀 to show you're looking into it. Comment ids come from get_task."}, s.React),
-		def(Tool{Name: "comment", Agent: true, Description: "Post in a task's chat: a short status, a question, or an answer about the work. Keep what you found concise (a short intro, bullets or a small table, links), and put a step's outcome in its todo's result. To answer one message, pass its id as reply_to, and the part you mean as quote."}, s.Comment),
+		def(Tool{Name: "react", Agent: true, Guest: true, Description: "Toggle an emoji reaction on a comment, e.g. ✅ to acknowledge a request or 👀 to show you're looking into it. Comment ids come from get_task."}, s.React),
+		def(Tool{Name: "comment", Agent: true, Guest: true, Description: "Post in a task's chat: a short status, a question, or an answer about the work. Keep what you found concise (a short intro, bullets or a small table, links), and put a step's outcome in its todo's result. To answer one message, pass its id as reply_to, and the part you mean as quote."}, s.Comment),
 		def(Tool{Name: "add_todos", Agent: true, UI: true, Description: "Add steps to a task's todo list, in order: short actions (at most 8 words), with a deadline after a colon when it matters (\"Order: by Oct 24\")."}, s.AddTodos),
 		def(Tool{Name: "update_todo", Agent: true, UI: true, Description: "Tick or untick a todo, rename it, move it, or set its result: one line on what you found or decided for that step (\"6 ideas (Dolly, Ghost Face…)\"). Details go in your comment."}, s.UpdateTodo),
 		def(Tool{Name: "remove_todo", Agent: true, Description: "Remove a todo from its task."}, s.RemoveTodo),
@@ -121,12 +131,17 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "inbox", Agent: true, ReadOnly: true, Description: "Your notifications: @mentions in comments, tasks assigned to you, and approval requests from your agents. Newest first."}, s.Inbox),
 		def(Tool{Name: "mark_read", Agent: true, ReadOnly: true, Description: "Mark inbox notifications read, by id or all at once. Opening a task with get_task also marks its notifications read."}, s.MarkRead),
 		def(Tool{Name: "what_changed", Agent: true, ReadOnly: true, Description: "What other people and agents changed on tasks you can see since your last call (oldest first). Call it at the start of a session to catch up."}, s.WhatChanged),
-		def(Tool{Name: "watch_task", Agent: true, ReadOnly: true, Description: "Show others you have a task open for the next 30 seconds, optionally typing a comment. Returns who else is there."}, s.WatchTask),
+		def(Tool{Name: "watch_task", Agent: true, Guest: true, ReadOnly: true, Description: "Show others you have a task open for the next 30 seconds, optionally typing a comment. Returns who else is there."}, s.WatchTask),
 		def(Tool{Name: "activity", Agent: true, ReadOnly: true, Description: "Recent changes across the workspace, newest first, optionally only one member's."}, s.Activity),
 
 		def(Tool{Name: "search", ReadOnly: true, Description: "Find tasks, notes, people and projects at once, each group best match first."}, s.Search),
 		def(Tool{Name: "get_sidebar", ReadOnly: true, Description: "Your own sidebar: what you pinned, and your sections with their projects."}, s.GetSidebar),
 		def(Tool{Name: "set_sidebar", Description: "Replace your own sidebar's pins and sections."}, s.SetSidebar),
+		def(Tool{Name: "watch_note", ReadOnly: true, Description: "Show others you have a note open for the next 30 seconds. Returns who else is there."}, s.WatchNote),
+		def(Tool{Name: "share_task", Description: "Let someone outside the workspace open one task and its chat, once they sign in with this email."}, s.ShareTask),
+		def(Tool{Name: "unshare_task", Description: "Take a shared task back from a guest."}, s.UnshareTask),
+		def(Tool{Name: "list_guests", ReadOnly: true, Description: "Who a task is shared with; for admins without a task, every guest."}, s.ListGuests),
+		def(Tool{Name: "shared_tasks", Guest: true, ReadOnly: true, Description: "For guests: the tasks shared with you."}, s.SharedTasks),
 		def(Tool{Name: "create_project", Description: "Create a project."}, s.CreateProject),
 		def(Tool{Name: "update_project", Description: "Rename a project or change its description or emoji."}, s.UpdateProject),
 		def(Tool{Name: "create_agent", Description: "Add an agent you own."}, s.CreateAgent),

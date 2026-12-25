@@ -216,6 +216,9 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 	if p == nil || p.Member == nil || p.Member.IsAgent() {
 		return out, errf(ErrForbidden, "the assistant is for people in the web app")
 	}
+	if p.IsGuest() {
+		return out, ErrGuest
+	}
 	history, err := assistantHistory(in.Messages)
 	if err != nil {
 		return out, err

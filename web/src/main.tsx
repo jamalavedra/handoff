@@ -11,6 +11,7 @@ import { AuthorizePage, LoginPage, SignupPage } from "./pages/auth";
 import { ActivityPage, MyTasksPage, ProjectPage, ProjectsPage, TrashPage } from "./pages/tasks";
 import { TaskPage } from "./pages/task";
 import { NotePage } from "./pages/notes";
+import { GuestApp } from "./pages/guest";
 import { TeamPage } from "./pages/team";
 import { NotificationsPage, useInbox } from "./pages/notifications";
 import { AgentsPage } from "./pages/agents";
@@ -40,6 +41,7 @@ export function useMe() {
 function Shell() {
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const logout = useLogout();
   if (me.isLoading) return null;
   if (me.data?.apex) return <SignupPage me={me.data} />;
   if (path === "/login") return <Outlet />;
@@ -47,6 +49,7 @@ function Shell() {
     window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     return null;
   }
+  if (me.data.member.role === "guest") return <GuestApp me={me.data} onLogout={logout} />;
   if (path === "/authorize") return <Outlet />;
   return <Layout me={me.data} />;
 }

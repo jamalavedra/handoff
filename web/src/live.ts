@@ -20,15 +20,19 @@ export function useLive(enabled: boolean) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => qc.invalidateQueries(), 150);
+      // A tab in the background leaves its open task or note alone: reading it again counts as looking
+      // at it ("Viewed by"). It catches up when the tab is shown.
+      timer = setTimeout(() => qc.invalidateQueries({ predicate: (q) => !(document.hidden && ["task", "note"].includes(String(q.queryKey[0]))) }), 150);
     };
     const es = new EventSource("/api/live");
     let lost = false;
     es.onmessage = (e) => {
       try {
-        const m = JSON.parse(e.data) as { kind: string; task?: string };
+        const m = JSON.parse(e.data) as { kind: string; task?: string; note?: string };
         if (m.kind === "progress") return void listeners.forEach((l) => l(m as Progress));
         if (m.kind === "sidebar") return void ["sidebar", "projects"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+        if (m.kind === "presence" && document.hidden) return;
+        if (m.kind === "presence" && m.note) return void qc.invalidateQueries({ queryKey: ["note", m.note] });
         if (m.kind === "presence" && m.task) return void qc.invalidateQueries({ queryKey: ["task", m.task] });
       } catch {
         // not JSON: refresh everything

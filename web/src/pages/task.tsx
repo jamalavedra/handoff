@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, X } from "lucide-react";
+import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, UserPlus, X } from "lucide-react";
 import { TaskLink } from "../components/tasklink";
 import { TaskText, Todos } from "../components/todos";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Presence } from "../components/presence";
+import { ShareDialog, SharedWith } from "../components/share";
+import { useWatch } from "../hooks/use-watch";
 import { ago, api, cn, type Event, type Member, type MemberRef, type Project, type Task, statusLabel } from "../lib";
 import { agentOnIt, dueLabel, isoDate, repeatLabel } from "../quickadd";
-import { Avatar, ErrorText, TaskCheck } from "../components/app";
+import { ErrorText, TaskCheck } from "../components/app";
 import { Button } from "@/components/ui/button";
 import { EventLine, useInvalidate } from "./tasks";
 import { completedText, markLocal, remember, saveTask, undoable, undoableClose } from "../components/feedback";
@@ -166,6 +169,7 @@ function TaskView({ id }: { id: string }) {
   // Assignee, priority, repeat and project show as pills only when set; the ⋯ menu sets them from a picker.
   const [picking, setPicking] = useState<Extra | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   // markLocal: our own edits shouldn't flash the row as "changed elsewhere".
   // A patch can name its task: a body draft saved as the view switches tasks still belongs to the old one.
   // Edits go on the ⌘Z history with their old values. While the editor has focus, ⌘Z is its own undo.
@@ -191,12 +195,7 @@ function TaskView({ id }: { id: string }) {
     onSuccess: () => { invalidate(); toast("Change reverted"); },
     onError: (e) => toast.error(e.message),
   });
-  const watch = (extra?: { leave?: boolean }) => api.tool("watch_task", { id, ...extra }).catch(() => {});
-  useEffect(() => {
-    watch();
-    const beat = setInterval(watch, 15000);
-    return () => { clearInterval(beat); watch({ leave: true }); };
-  }, [id]);
+  useWatch("watch_task", id);
 
   // Opening a task opens its chat beside it on the side panel (desktop) / drawer (phone).
   useEffect(() => {
@@ -258,12 +257,7 @@ function TaskView({ id }: { id: string }) {
         <span className="min-w-0 flex-1 truncate text-sm">
           {t.deleted_at && <span className="font-medium text-red-600">In trash</span>}
         </span>
-        {here.length > 0 && (
-          <div role="group" aria-label={`${names(here)} ${here.length === 1 ? "is" : "are"} here`} title={`${names(here)} ${here.length === 1 ? "is" : "are"} looking at this`} className="mr-1 flex items-center -space-x-1.5">
-            {here.slice(0, 3).map((h) => <Avatar key={h.member.id} m={h.member} className="ring-2 ring-background" />)}
-            {here.length > 3 && <span className="inline-flex size-6 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-foreground/70 ring-2 ring-background">+{here.length - 3}</span>}
-          </div>
-        )}
+        <Presence here={here} viewed={q.data.viewed} />
         <button onClick={() => copyTaskLink(id)} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Copy link" title="Copy link">
           <Link2 className="size-4" />
         </button>
@@ -272,6 +266,7 @@ function TaskView({ id }: { id: string }) {
             <>
               <MenuItem icon={History} onClick={() => { setActivityOpen(true); done(); }}>Activity <span className="ml-auto text-xs text-muted-foreground/70 tabular-nums">{activity.length}</span></MenuItem>
               <MenuItem icon={Link2} onClick={() => { copyTaskLink(t.id); done(); }}>Copy link</MenuItem>
+              {!locked && <MenuItem icon={UserPlus} onClick={() => { setSharing(true); done(); }}>Share with a guest…</MenuItem>}
               {!locked && (
                 <>
                   <div role="separator" className="my-1 h-px bg-border" />
@@ -298,6 +293,7 @@ function TaskView({ id }: { id: string }) {
           <input ref={dueRef} type="date" className={overlay} value={t.due ?? ""} onClick={() => { try { dueRef.current?.showPicker(); } catch { /* not supported */ } }} onChange={(e) => update.mutate({ due: e.target.value })} aria-label="Due" />
         )}>{due ? due.text : "No date"}</Pill>
         {t.due && !locked && <button onClick={() => update.mutate({ due: "" })} aria-label="Clear due date" className="-ml-1.5 flex size-7 items-center justify-center rounded-full text-muted-foreground/70 hover:bg-accent"><X className="size-3.5" /></button>}
+        <SharedWith task={id} onOpen={() => setSharing(true)} />
         {configured.assignee && <Pill label="Assignee" icon={t.assignee?.kind === "agent" ? Bot : User} className={t.assignee?.kind === "agent" ? "bg-violet-50 text-violet-700" : ""} select={!locked && (
           <select className={overlay} value={t.assignee?.id ?? ""} onChange={(e) => update.mutate({ assignee: e.target.value })} aria-label="Assignee">
             <option value="">Unassigned</option>
@@ -384,6 +380,7 @@ function TaskView({ id }: { id: string }) {
         onOpen={() => assistant.openTaskChat()}
       />}
 
+      <ShareDialog task={id} open={sharing} onClose={() => setSharing(false)} onCopy={() => copyTaskLink(id)} />
       <PickerDialog picker={picking ? pickers[picking] : undefined} onClose={() => setPicking(null)} />
 
       <Dialog open={activityOpen} onOpenChange={setActivityOpen}>

@@ -278,6 +278,9 @@ type NoteIDIn struct {
 type NoteDetailOut struct {
 	Note   NoteOut    `json:"note"`
 	Events []EventOut `json:"events" jsonschema:"who changed it, oldest first"`
+	// For people: who has it open now, and when others last opened it.
+	Here   []HereOut   `json:"here,omitempty"`
+	Viewed []ViewedOut `json:"viewed,omitempty"`
 }
 
 func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteDetailOut, error) {
@@ -292,6 +295,12 @@ func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteD
 			if err := c.markSeen("note", r.ID); err != nil {
 				return err
 			}
+		}
+		if out.Here, err = c.here("note_presence", "note_id", r.ID); err != nil {
+			return err
+		}
+		if out.Viewed, err = c.viewed("note", r.ID); err != nil {
+			return err
 		}
 		out.Events, err = c.events("e.data->>'note_id' = $1", []any{r.ID}, 200, true)
 		return err

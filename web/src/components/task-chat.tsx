@@ -4,6 +4,7 @@ import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Search, Smil
 import { sources } from "../checklist";
 import { Blocks } from "../blocks";
 import { toast } from "sonner";
+import type { Here, Viewed } from "../presence";
 import { ago, api, cn, type Comment, type Event, type Lookup, type Member, type MemberRef, type Task } from "../lib";
 import { mentionQuery } from "../quickadd";
 import { insertAt, mentionText, replaceQuery, step } from "../mention";
@@ -24,8 +25,7 @@ import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, Selecti
 // A task's chat is its conversation with the team and its agents. It lives in the assistant panel
 // ("This task"), beside the task it's about; the task itself shows a preview that opens it.
 
-export type Here = { member: MemberRef; typing?: boolean };
-export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[] };
+export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[] };
 
 export const names = (h: Here[]) => (h.length <= 2 ? h.map((x) => x.member.name).join(" and ") : `${h[0].member.name} and ${h.length - 1} others`);
 
@@ -35,8 +35,11 @@ export const taskQuery = (id: string) => ({ queryKey: ["task", id], queryFn: () 
 export function TaskChat({ id, focus, drawer, active = true }: { id: string; focus?: number; drawer?: boolean; active?: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ ...taskQuery(id), refetchInterval: 10000 });
-  const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
-  const meId = useMe().data?.member?.id;
+  const me = useMe().data?.member;
+  const meId = me?.id;
+  // Guests can't list the workspace's people or tasks, so they get no @ menu.
+  const guest = me?.role === "guest";
+  const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members"), enabled: !guest });
   const [comment, setComment] = useState("");
   // Counts edits to the draft, so a send only clears it if nothing was typed since (even the same text).
   const edits = useRef(0);
@@ -80,7 +83,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
 
   const people = members.data?.members.filter((m) => m.status !== "removed") ?? [];
   const memberNames = people.map((m) => m.name);
-  const typed = mentionQuery(comment, caret);
+  const typed = guest ? null : mentionQuery(comment, caret);
   const mq = typed && typed.start !== dismissed ? typed : null;
   const suggestions = useMentionItems(mq?.query ?? null, people, id);
   const picked = step(pick, 0, suggestions.length);
@@ -112,7 +115,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
           <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
             <MessageSquare className="size-5 opacity-60" />
             <p>No messages yet.</p>
-            <p className="max-w-60 text-xs">{t?.assignee?.kind === "agent" ? `Ask ${t.assignee.name} anything about this task, or type @ to bring someone in.` : "Talk about this task here. Type @ to mention someone or an agent."}</p>
+            <p className="max-w-60 text-xs">{t?.assignee?.kind === "agent" ? `Ask ${t.assignee.name} anything about this task, or type @ to bring someone in.` : guest ? "Talk about this task here." : "Talk about this task here. Type @ to mention someone or an agent."}</p>
           </div>
         )}
         <section className="flex flex-col gap-3" aria-label="Comments">
@@ -142,7 +145,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
           <textarea
             rows={1}
             ref={ref}
-            placeholder={t?.assignee?.kind === "agent" ? `Message ${t.assignee.name}…` : "Message… type @ to mention"}
+            placeholder={t?.assignee?.kind === "agent" ? `Message ${t.assignee.name}…` : guest ? "Message…" : "Message… type @ to mention"}
             value={comment}
             role="combobox"
             aria-expanded={suggestions.length > 0}
@@ -172,9 +175,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
             aria-label="Comment"
             className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base outline-none [field-sizing:content] placeholder:text-muted-foreground/70 sm:text-sm"
           />
-          <button type="button" onClick={() => { dictation.cancel(); setDismissed(null); edit(insertAt(comment, ref.current?.selectionStart ?? caret)); }} aria-label="Mention a person, agent or task" title="Mention a person, agent or task" className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+          {!guest && <button type="button" onClick={() => { dictation.cancel(); setDismissed(null); edit(insertAt(comment, ref.current?.selectionStart ?? caret)); }} aria-label="Mention a person, agent or task" title="Mention a person, agent or task" className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
             <AtSign className="size-[18px]" />
-          </button>
+          </button>}
           {dictation.supported && <MicButton listening={dictation.listening} onToggle={() => dictation.toggle(comment)} wave={dictation} />}
           <button disabled={!comment.trim() || send.isPending} aria-label="Send comment" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:bg-foreground/10 disabled:text-muted-foreground/70">
             <ArrowUp className="size-4" />
