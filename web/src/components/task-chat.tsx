@@ -163,7 +163,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
           <textarea
             rows={1}
             ref={ref}
-            placeholder={t?.assignee?.kind === "agent" ? `Message ${t.assignee.name}…` : "Message… type @ to mention"}
+            placeholder={t?.assignee?.kind === "agent" ? `Message ${t.assignee.name}…` : "Message…"}
             value={comment}
             role="combobox"
             aria-expanded={suggestions.length > 0}
@@ -316,7 +316,7 @@ export function ChatPreview({ task, comments, agent, typing, onOpen }: { task?: 
         ) : last ? (
           <span className="flex min-w-0 gap-1"><span className="shrink-0 font-medium">{last.author?.name ?? "Someone"}:</span><span className="truncate text-foreground/70">{snippet(last.body)}</span></span>
         ) : (
-          <span className="text-muted-foreground/70">{agent ? `Message ${agent.name}…` : "Message… type @ to mention"}</span>
+          <span className="text-muted-foreground/70">{agent ? `Message ${agent.name}…` : "Message…"}</span>
         )}
       </span>
       {comments.length > 0 && <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs tabular-nums text-muted-foreground">{comments.length}</span>}
