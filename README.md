@@ -23,6 +23,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Presence**: who is looking at a task or note right now, and when others last opened it.
 - A new workspace starts with a note and a few **example tasks**, which clear in one click.
 - **Push notifications** on the phone apps for what is meant for you: a mention, a task given to you, an agent that needs your answer or approval, or finished what you asked. Choose the kinds and your quiet hours; nothing is sent while you have the task open.
+- **Follow** a task or project to hear about every change in your notifications, or **mute** it to keep only what is meant for you. An optional **daily email** sums up what's unread.
 
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:

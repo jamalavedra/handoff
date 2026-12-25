@@ -18,6 +18,12 @@ test("a mention, an assignment and an approval keep their own rows, in place", (
   assert.deepEqual(rows.map((r) => [r.kind, r.all.length]), [["agent_done", 2], ["mention", 1], ["assigned", 1], ["approval", 1], ["mention", 1]]);
 });
 
+test("changes to what you follow fold per task, and per note", () => {
+  const rows = fold([n("", "followed", "Ana", { note_id: "n1" }), n("", "followed", "Bo", { note_id: "n2" }), n("a", "followed", "Bo"), n("", "followed", "Bo", { note_id: "n1" })]);
+  assert.deepEqual(rows.map((r) => [r.note_id ?? r.task_id, r.all.length]), [["n1", 2], ["n2", 1], ["a", 1]]);
+  assert.deepEqual(who(rows[0]), [{ names: "Ana and Bo", verb: "changed" }]);
+});
+
 test("what was already read stays as it was", () => {
   const rows = fold([n("a", "agent_done", "Ana"), n("a", "agent_done", "Ana", { read: true }), n("a", "agent_done", "Ana", { read: true })]);
   assert.deepEqual(rows.map((r) => [r.read, r.all.length]), [[false, 1], [true, 1], [true, 1]]);

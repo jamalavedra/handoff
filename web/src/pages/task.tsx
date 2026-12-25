@@ -8,6 +8,7 @@ import { TaskText, Todos } from "../components/todos";
 import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RelatedTasks } from "../components/related";
+import { FollowButton } from "../components/follow";
 import { Presence } from "../components/presence";
 import { ShareDialog, SharedWith } from "../components/share";
 import { useWatch } from "../hooks/use-watch";
@@ -262,6 +263,7 @@ function TaskView({ id }: { id: string }) {
           {t.deleted_at && <span className="font-medium text-red-600">In trash</span>}
         </span>
         <Presence here={here} viewed={q.data.viewed} />
+        <FollowButton kind="task" id={id} project={t.project_id} />
         <button onClick={() => copyTaskLink(id)} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Copy link" title="Copy link">
           <Link2 className="size-4" />
         </button>

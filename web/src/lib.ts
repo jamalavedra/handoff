@@ -192,8 +192,9 @@ export const projectName = (p: { name: string; emoji?: string }) => (p.emoji ? `
 
 export type Notification = {
   id: number;
-  kind: "mention" | "assigned" | "approval" | "agent_done";
-  task_id: string;
+  kind: "mention" | "assigned" | "approval" | "agent_done" | "followed";
+  task_id: string; // empty when it is about a note
+  note_id?: string;
   task_title: string;
   actor?: MemberRef;
   excerpt?: string;
