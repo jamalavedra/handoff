@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useMe } from "../main";
+import { useGuests, useUnshare } from "../components/share";
+import { TaskLink } from "../components/tasklink";
 import { SettingsHeader } from "./settings";
 import { Navigate } from "@tanstack/react-router";
 import { useInvalidate } from "./tasks";
@@ -57,6 +59,7 @@ export function AdminPage() {
         ))}
         <div className="px-4"><ErrorText error={change.error} /></div>
       </Card>
+      <GuestList />
       <TriageSettings agents={members.data?.members.filter((m) => m.kind === "agent" && m.status === "active") ?? []} />
       <h2 className="mb-2 text-sm font-medium text-muted-foreground">Workspace</h2>
       <Card className="p-4">
@@ -75,6 +78,30 @@ export function AdminPage() {
           <p className="mb-2 text-foreground/70">Export every task as a beads <code>issues.jsonl</code>, or import one with <code>handoff bd import</code> / <code>POST /api/beads/import</code>.</p>
           <a className="underline" href="/api/beads/export">Download issues.jsonl</a>
         </div>
+      </Card>
+    </>
+  );
+}
+
+// GuestList is everyone from outside, with the task each can open.
+function GuestList() {
+  const guests = useGuests().data?.guests ?? [];
+  const unshare = useUnshare();
+  if (!guests.length) return null;
+  return (
+    <>
+      <h2 className="mb-2 text-sm font-medium text-muted-foreground">Guests</h2>
+      <Card className="mb-8">
+        {guests.map((g) => (
+          <div key={g.task_id + g.member.id} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2.5 text-sm last:border-0">
+            <div className="min-w-40 flex-1">
+              <div className="font-medium">{g.email}</div>
+              <div className="text-xs text-muted-foreground">Can open <TaskLink id={g.task_id} className="underline underline-offset-2 hover:text-foreground">{g.task_title}</TaskLink>, shared by {g.shared_by?.name ?? "someone"}</div>
+            </div>
+            {g.status === "invited" && <Badge>invited</Badge>}
+            <ConfirmButton icon={UserMinus} label="Remove" title={`Stop sharing with ${g.email}?`} pendingLabel="Removing…" description={<>They can't open “{g.task_title}” any more. What they wrote stays.</>} onConfirm={() => unshare.mutateAsync(g)} />
+          </div>
+        ))}
       </Card>
     </>
   );

@@ -278,6 +278,9 @@ type NoteIDIn struct {
 type NoteDetailOut struct {
 	Note   NoteOut    `json:"note"`
 	Events []EventOut `json:"events" jsonschema:"who changed it, oldest first"`
+	// For people: who has it open now, and when others last opened it.
+	Here   []HereOut   `json:"here,omitempty"`
+	Viewed []ViewedOut `json:"viewed,omitempty"`
 }
 
 func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteDetailOut, error) {
@@ -288,6 +291,17 @@ func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteD
 			return err
 		}
 		out.Note = c.noteOut(r, true)
+		if p.Via != ViaAssistant {
+			if err := c.markSeen("note", r.ID); err != nil {
+				return err
+			}
+		}
+		if out.Here, err = c.here("note_presence", "note_id", r.ID); err != nil {
+			return err
+		}
+		if out.Viewed, err = c.viewed("note", r.ID); err != nil {
+			return err
+		}
 		out.Events, err = c.events("e.data->>'note_id' = $1", []any{r.ID}, 200, true)
 		return err
 	})
@@ -296,7 +310,7 @@ func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteD
 
 type ListNotesIn struct {
 	Project string `json:"project,omitempty" jsonschema:"project name or id; omit for every project you can see"`
-	Query   string `json:"query,omitempty" jsonschema:"text to find in the title or body"`
+	Query   string `json:"query,omitempty" jsonschema:"text to find in the title or body, best match first; typos and initials are fine"`
 	Trashed bool   `json:"trashed,omitempty" jsonschema:"list trashed notes instead"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"default 50, max 200"`
 	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many, to page on"`
@@ -337,10 +351,13 @@ func (c *call) listNotes(in ListNotesIn) ([]*noteRow, error) {
 		}
 		add(" AND n.project_id = $%d", pr.ID)
 	}
+	order := ""
 	if q := strings.TrimSpace(in.Query); q != "" {
-		add(" AND (n.title ILIKE '%%' || $%[1]d || '%%' OR n.body ILIKE '%%' || $%[1]d || '%%')", q)
+		match, rank := matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "n.id", "n.title", "n.body")
+		where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
+		order = rank + " + " + fmt.Sprintf(seenBoost, "note", "n") + " DESC, "
 	}
-	add(" ORDER BY n.updated_at DESC, n.id LIMIT $%d", clampLimit(in.Limit, 50, 200))
+	add(" ORDER BY "+order+"n.updated_at DESC, n.id LIMIT $%d", clampLimit(in.Limit, 50, 200))
 	add(" OFFSET $%d", max(in.Offset, 0))
 	return c.queryNotes(where, args...)
 }

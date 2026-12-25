@@ -30,10 +30,11 @@ async function moveTask(t: Task, to: string) {
 }
 
 // DropColumn is a board column that takes dragged task cards (Board and Team).
-export function DropColumn({ label, onDrop, disabled, children }: { label: string; onDrop: (ids: string[]) => void; disabled?: boolean; children: ReactNode }) {
+export function DropColumn({ id, label, onDrop, disabled, children }: { id?: string; label: string; onDrop: (ids: string[]) => void; disabled?: boolean; children: ReactNode }) {
   const drop = useTaskDrop(onDrop);
   return (
     <section
+      id={id}
       aria-label={label}
       {...(disabled ? {} : drop.props)}
       className={cn("flex w-[82vw] max-w-xs shrink-0 snap-start flex-col gap-2 self-start rounded-2xl bg-accent p-2 transition-colors md:w-72", drop.over && "bg-accent ring-2 ring-ring")}

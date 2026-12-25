@@ -4,6 +4,7 @@ import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Paperclip, S
 import { sources } from "../checklist";
 import { Blocks } from "../blocks";
 import { toast } from "sonner";
+import type { Here, Viewed } from "../presence";
 import { ago, api, cn, type Comment, type Event, type Lookup, type Member, type MemberRef, type Task } from "../lib";
 import { mentionQuery } from "../quickadd";
 import { insertAt, mentionText, replaceQuery, step } from "../mention";
@@ -28,8 +29,7 @@ import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, Selecti
 // A task's chat is its conversation with the team and its agents. It lives in the assistant panel
 // ("This task"), beside the task it's about; the task itself shows a preview that opens it.
 
-export type Here = { member: MemberRef; typing?: boolean };
-export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[] };
+export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[] };
 
 export const names = (h: Here[]) => (h.length <= 2 ? h.map((x) => x.member.name).join(" and ") : `${h[0].member.name} and ${h.length - 1} others`);
 
@@ -39,9 +39,11 @@ export const taskQuery = (id: string) => ({ queryKey: ["task", id], queryFn: () 
 export function TaskChat({ id, focus, drawer, active = true }: { id: string; focus?: number; drawer?: boolean; active?: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ ...taskQuery(id), refetchInterval: 10000 });
-  const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
   const me = useMe().data?.member ?? undefined;
   const meId = me?.id;
+  // Guests can't list the workspace's people or tasks, so they get no @ menu.
+  const guest = me?.role === "guest";
+  const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members"), enabled: !guest });
   const [menu, setMenu] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [comment, setComment] = useState("");
@@ -60,7 +62,8 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
     setReply({ id: c.id, author: c.author?.name, quote: quote ? cleanQuote(quote) : undefined, excerpt: snippet(c.body) });
     ref.current?.focus();
   }, []);
-  const { files, add: addFiles, remove: removeFiles, clear: clearFiles } = usePendingFiles();
+  const { files, add, remove: removeFiles, clear: clearFiles } = usePendingFiles();
+  const addFiles = (picked: File[]) => { if (!guest) add(picked); };
   const endRef = useRef<HTMLDivElement>(null);
   const lastTyping = useRef(0);
   const typing = () => {
@@ -94,7 +97,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
 
   const people = members.data?.members.filter((m) => m.status !== "removed") ?? [];
   const memberNames = people.map((m) => m.name);
-  const typed = mentionQuery(comment, caret);
+  const typed = guest ? null : mentionQuery(comment, caret);
   const mq = typed && typed.start !== dismissed ? typed : null;
   const suggestions = useMentionItems(mq?.query ?? null, people, id);
   const picked = step(pick, 0, suggestions.length);
@@ -121,14 +124,14 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
 
   return (
     <ReplyContext.Provider value={locked ? null : startReply}>
-    <MessageContext.Provider value={locked ? null : { task: { id, title: t.title }, me, open: menu, setOpen: setMenu, editing, setEditing: (m) => { setEditing(m); if (!m) ref.current?.focus(); } }}>
+    <MessageContext.Provider value={locked || guest ? null : { task: { id, title: t.title }, me, open: menu, setOpen: setMenu, editing, setEditing: (m) => { setEditing(m); if (!m) ref.current?.focus(); } }}>
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6" aria-live="polite" onLoadCapture={keepAtEnd}>
         {q.error && <ErrorText error={q.error} />}
         {q.data && comments.length === 0 && (
           <div className="mt-8 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
             <MessageSquare className="size-5 opacity-60" />
             <p>No messages yet.</p>
-            <p className="max-w-60 text-xs">{t?.assignee?.kind === "agent" ? `Ask ${t.assignee.name} anything about this task, or type @ to bring someone in.` : "Talk about this task here. Type @ to mention someone or an agent."}</p>
+            <p className="max-w-60 text-xs">{t?.assignee?.kind === "agent" ? `Ask ${t.assignee.name} anything about this task, or type @ to bring someone in.` : guest ? "Talk about this task here." : "Talk about this task here. Type @ to mention someone or an agent."}</p>
           </div>
         )}
         <section className="flex flex-col gap-3" aria-label="Comments">
@@ -191,16 +194,16 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
               if (e.key === "Escape" && reply) { e.preventDefault(); e.stopPropagation(); setReply(null); return; }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
               // ↑ in an empty composer edits the last thing I said.
-              const mine = e.key === "ArrowUp" && !comment ? comments.filter((c) => c.author?.id === meId).at(-1) : undefined;
+              const mine = !guest && e.key === "ArrowUp" && !comment ? comments.filter((c) => c.author?.id === meId).at(-1) : undefined;
               if (mine) { e.preventDefault(); setEditing(mine.id); }
             }}
             aria-label="Comment"
             className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base outline-none [field-sizing:content] placeholder:text-muted-foreground/70 sm:text-sm"
           />
-          <button type="button" onClick={() => { dictation.cancel(); setDismissed(null); edit(insertAt(comment, ref.current?.selectionStart ?? caret)); }} aria-label="Mention a person, agent or task" title="Mention a person, agent or task" className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+          {!guest && <button type="button" onClick={() => { dictation.cancel(); setDismissed(null); edit(insertAt(comment, ref.current?.selectionStart ?? caret)); }} aria-label="Mention a person, agent or task" title="Mention a person, agent or task" className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
             <AtSign className="size-[18px]" />
-          </button>
-          <FilePicker label="Attach files" onPick={(fs) => { addFiles(fs); ref.current?.focus(); }}><Paperclip className="size-[18px]" /></FilePicker>
+          </button>}
+          {!guest && <FilePicker label="Attach files" onPick={(fs) => { addFiles(fs); ref.current?.focus(); }}><Paperclip className="size-[18px]" /></FilePicker>}
           {dictation.supported && <MicButton listening={dictation.listening} onToggle={() => dictation.toggle(comment)} wave={dictation} />}
           <button disabled={!sendable} aria-label="Send comment" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:bg-foreground/10 disabled:text-muted-foreground/70">
             <ArrowUp className="size-4" />

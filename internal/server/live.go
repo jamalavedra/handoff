@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/joalavedra/handoff/internal/core"
 )
 
 // liveMsg is the handoff_live NOTIFY payload (see migration 003).
@@ -15,6 +17,7 @@ type liveMsg struct {
 	Org     string `json:"org"`
 	Kind    string `json:"kind"`
 	Task    string `json:"task,omitempty"`
+	Note    string `json:"note,omitempty"`
 	Actor   string `json:"actor,omitempty"`
 	Project string `json:"project,omitempty"`
 	// FromProject is set when the task moved; viewers of the old project need to hear it left.
@@ -30,6 +33,7 @@ type liveMsg struct {
 type liveOut struct {
 	Kind  string          `json:"kind"`
 	Task  string          `json:"task"`
+	Note  string          `json:"note,omitempty"`
 	Actor string          `json:"actor"`
 	Turn  string          `json:"turn,omitempty"`
 	Step  json.RawMessage `json:"step,omitempty"`
@@ -38,7 +42,7 @@ type liveOut struct {
 
 // forViewer is what one viewer may see of m, if anything.
 func forViewer(m liveMsg, member string, visible map[string]bool) (liveOut, bool) {
-	out := liveOut{Kind: m.Kind, Task: m.Task, Actor: m.Actor}
+	out := liveOut{Kind: m.Kind, Task: m.Task, Note: m.Note, Actor: m.Actor}
 	if m.Member != "" && m.Member != member {
 		return out, false
 	}
@@ -56,6 +60,27 @@ func forViewer(m liveMsg, member string, visible map[string]bool) (liveOut, bool
 		out.Turn, out.Step, out.Done = m.Turn, m.Step, m.Done
 	}
 	return out, true
+}
+
+// forGuest is what a guest may hear: that a task shared with them changed, or who is on it. Kinds are
+// listed, so a new one stays with the workspace; the agent's progress names work elsewhere.
+func forGuest(m liveMsg, shared map[string]bool) (liveOut, bool) {
+	switch {
+	case m.Kind == "resync":
+		return liveOut{Kind: m.Kind}, true
+	case (m.Kind == "event" || m.Kind == "presence") && m.Member == "" && m.Task != "" && shared[m.Task]:
+		return liveOut{Kind: m.Kind, Task: m.Task}, true
+	}
+	return liveOut{}, false
+}
+
+// liveScope is what a viewer's stream is limited to: the tasks shared with a guest, or the projects
+// anyone else can see.
+func (s *Server) liveScope(ctx context.Context, p *core.Principal) (map[string]bool, error) {
+	if p.IsGuest() {
+		return s.Svc.SharedTaskIDs(ctx, p)
+	}
+	return s.Svc.VisibleProjects(ctx, p)
 }
 
 type hub struct {
@@ -143,7 +168,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "streaming unsupported")
 		return
 	}
-	visible, err := s.Svc.VisibleProjects(r.Context(), p)
+	visible, err := s.liveScope(r.Context(), p)
 	if err != nil {
 		writeCoreErr(w, err)
 		return
@@ -167,7 +192,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request) {
 		if p, err = s.sessionPrincipal(r); err != nil || p == nil {
 			return false
 		}
-		v, err := s.Svc.VisibleProjects(r.Context(), p)
+		v, err := s.liveScope(r.Context(), p)
 		if err != nil {
 			return false
 		}
@@ -189,7 +214,20 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request) {
 			if m.Kind == "event" && m.Task == "" && !refresh() {
 				return
 			}
-			out, ok := forViewer(m, p.Member.ID, visible)
+			var out liveOut
+			var ok bool
+			if p.IsGuest() {
+				if out, ok = forGuest(m, visible); ok && m.Kind == "event" {
+					if !refresh() {
+						return
+					}
+					if !visible[m.Task] {
+						out.Task = "" // just taken back: refresh, and find it gone
+					}
+				}
+			} else {
+				out, ok = forViewer(m, p.Member.ID, visible)
+			}
 			if !ok {
 				continue
 			}

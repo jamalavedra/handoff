@@ -51,7 +51,7 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 	err := s.run(ctx, p, func(c *call) error {
 		ms := make([]*Member, 0, len(c.members))
 		for _, m := range c.members {
-			if m.Status != "revoked" {
+			if m.Status != "revoked" && m.Role != roleGuest {
 				ms = append(ms, m)
 			}
 		}
@@ -468,7 +468,7 @@ func (s *Service) Invite(ctx context.Context, p *Principal, in InviteIn) (Member
 		m, err := scanMember(c.tx.QueryRow(c.ctx, `INSERT INTO members (org_id, kind, name, email, role, status)
 			VALUES ($1, 'human', $2, $3, $4, 'invited')
 			ON CONFLICT (org_id, lower(email)) WHERE kind = 'human' DO UPDATE SET
-				role = CASE WHEN members.status = 'revoked' THEN EXCLUDED.role ELSE members.role END,
+				role = CASE WHEN members.status = 'revoked' OR members.role = 'guest' THEN EXCLUDED.role ELSE members.role END,
 				status = CASE WHEN members.status = 'revoked' THEN 'invited' ELSE members.status END
 			RETURNING `+memberCols, p.Org.ID, name, email, role))
 		if err != nil {

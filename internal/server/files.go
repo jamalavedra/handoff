@@ -35,7 +35,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 // file serves an attachment. It's someone's upload on the workspace's own address, so nothing in it
 // may run: only raster images show in the page, everything else downloads.
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
-	p := s.apiPrincipal(w, r)
+	p := s.anyPrincipal(w, r) // GetFile gives a guest only what their task shows
 	if p == nil {
 		return
 	}

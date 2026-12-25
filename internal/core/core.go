@@ -195,6 +195,8 @@ type call struct {
 	projects map[string]*Project
 	// props are the projects' own properties, by project id; nil until loadProps.
 	props map[string][]PropertyOut
+	// shared is the set of task IDs a guest may open; nil for everyone else.
+	shared []string
 	// triage is set while creating tasks that the workspace's triage agent should evaluate.
 	triage bool
 	// mine is set while a person creates tasks in the web app: unassigned ones go to them.
@@ -203,7 +205,15 @@ type call struct {
 	after []func()
 }
 
+// run refuses guests: an operation is open to them only when it uses runShared (see guests.go).
 func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error) error {
+	if p.IsGuest() {
+		return ErrGuest
+	}
+	return s.runShared(ctx, p, fn)
+}
+
+func (s *Service) runShared(ctx context.Context, p *Principal, fn func(c *call) error) error {
 	if p == nil || p.Org == nil || p.Member == nil {
 		return errf(ErrForbidden, "not authenticated")
 	}
@@ -274,6 +284,12 @@ func (c *call) loadProjects() error {
 	}
 	c.projects = map[string]*Project{}
 	c.visible = nil
+	if c.p.IsGuest() {
+		// No project is visible to a guest, whatever its visibility.
+		c.visible = []string{}
+		c.shared, err = c.sharedTasks()
+		return err
+	}
 	human := c.p.Member
 	if c.p.Owner != nil {
 		human = c.p.Owner
@@ -338,6 +354,8 @@ type MemberRef struct {
 	Name  string `json:"name"`
 	Kind  string `json:"kind"`
 	Emoji string `json:"emoji,omitempty"`
+	// Guest marks someone from outside, so nobody takes them for a colleague.
+	Guest bool `json:"guest,omitempty" jsonschema:"someone from outside the workspace this task is shared with"`
 }
 
 func (c *call) ref(id string) *MemberRef {
@@ -352,10 +370,11 @@ func (c *call) ref(id string) *MemberRef {
 }
 
 func (m *Member) ref() *MemberRef {
-	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind, Emoji: m.Emoji}
+	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind, Emoji: m.Emoji, Guest: m.Role == roleGuest}
 }
 
-// resolveMember accepts "me", "owner", a member id, an email or a name.
+// resolveMember accepts "me", "owner", a member id, an email or a name. Guests aren't found: work is
+// never given to them.
 func (c *call) resolveMember(s string) (*Member, error) {
 	s = strings.TrimSpace(s)
 	switch strings.ToLower(s) {
@@ -367,12 +386,12 @@ func (c *call) resolveMember(s string) (*Member, error) {
 		}
 		return c.p.Member, nil
 	}
-	if m, ok := c.members[s]; ok && m.Status != "revoked" {
+	if m, ok := c.members[s]; ok && m.Status != "revoked" && m.Role != roleGuest {
 		return m, nil
 	}
 	var match *Member
 	for _, m := range c.members {
-		if m.Status == "revoked" {
+		if m.Status == "revoked" || m.Role == roleGuest {
 			continue
 		}
 		if strings.EqualFold(m.Email, s) || strings.EqualFold(m.Name, s) {

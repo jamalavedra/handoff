@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { undoable } from "../components/feedback";
 import { toast } from "sonner";
 import { api, type Member, type Task } from "../lib";
@@ -38,6 +40,12 @@ export function TeamPage() {
       else undoable(qc, `Handed ${what} to ${to}`, () => Promise.all(v.ts.map((t) => api.tool("update_task", { id: t.id, assignee: t.assignee?.id ?? "" }))));
     },
     onSettled: invalidate });
+  // /team#<member id>, from ⌘K, brings that person's column into view once the board is there.
+  const hash = useRouterState({ select: (s) => s.location.hash });
+  const loaded = !!tasks.data && !!members.data;
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash)?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [hash, loaded]);
   const open = tasks.data?.filter((t) => t.status !== "done" && t.status !== "cancelled");
   if (!open || !members.data) {
     return (
@@ -72,7 +80,7 @@ export function TeamPage() {
           const working = c.tasks.filter((t) => t.claimed_by).length;
           const label = c.member?.name ?? "Unassigned";
           return (
-            <DropColumn key={c.id || "unassigned"} label={label} onDrop={(ids) => { const ts = ids.flatMap((id) => byId.get(id) ?? []).filter((t) => (t.assignee?.id ?? unassigned) !== c.id); if (ts.length) move.mutate({ ts, to: c.id }); }}>
+            <DropColumn key={c.id || "unassigned"} id={c.id || undefined} label={label} onDrop={(ids) => { const ts = ids.flatMap((id) => byId.get(id) ?? []).filter((t) => (t.assignee?.id ?? unassigned) !== c.id); if (ts.length) move.mutate({ ts, to: c.id }); }}>
               <h2 className="flex items-center gap-2 px-2 pt-1 text-sm font-semibold">
                 {c.member && <Avatar m={c.member} />}
                 <span className="truncate">{label}</span>

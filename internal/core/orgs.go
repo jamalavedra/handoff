@@ -217,6 +217,9 @@ func (s *Service) Principal(ctx context.Context, org *Org, memberID, via string)
 				return errf(ErrForbidden, "%s's owner no longer has access", m.Name)
 			}
 			p.Owner = owner
+			if p.IsGuest() {
+				return ErrGuest
+			}
 		}
 		return nil
 	})

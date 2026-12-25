@@ -54,6 +54,7 @@ type TaskOut struct {
 	DeletedAt      string        `json:"deleted_at,omitempty"`
 	BlockedBy      []string      `json:"blocked_by"`
 	Blocks         []string      `json:"blocks"`
+	Related        []TaskRef     `json:"related,omitempty" jsonschema:"tasks linked as related, only from get_task"`
 	Ready          bool          `json:"ready"`
 	Unseen         bool          `json:"unseen,omitempty" jsonschema:"someone else changed it since you last opened it"`
 	Triage         string        `json:"triage,omitempty" jsonschema:"pending while the workspace's triage agent evaluates it, then done or failed"`
@@ -196,7 +197,7 @@ func (c *call) outs(rs []*taskRow) []TaskOut {
 
 // getTask loads a visible task; trashed tasks only when includeDeleted.
 func (c *call) getTask(id string, includeDeleted bool, forUpdate bool) (*taskRow, error) {
-	q := "t.id = $1 AND t.project_id = ANY($2::uuid[])"
+	q := "t.id = $1 AND (t.project_id = ANY($2::uuid[]) OR t.id = ANY($3))"
 	if !includeDeleted {
 		q += " AND t.deleted_at IS NULL"
 	}
@@ -206,7 +207,7 @@ func (c *call) getTask(id string, includeDeleted bool, forUpdate bool) (*taskRow
 			return nil, err
 		}
 	}
-	rs, err := c.queryTasks(q, strings.TrimSpace(id), c.visible)
+	rs, err := c.queryTasks(q, strings.TrimSpace(id), c.visible, c.shared)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +392,7 @@ func (c *call) assigneeFilter(s string, n int) (string, []any, error) {
 }
 
 type SearchTasksIn struct {
-	Query       string   `json:"query,omitempty" jsonschema:"text to find in title or body, or a task id"`
+	Query       string   `json:"query,omitempty" jsonschema:"text to find in title or body (typos and initials are fine), or a task id or its last part"`
 	Project     string   `json:"project,omitempty"`
 	Status      []string `json:"status,omitempty" jsonschema:"filter by status (open, in_progress, done, archived); default excludes done and archived"`
 	Assignee    string   `json:"assignee,omitempty" jsonschema:"'me', 'unassigned', a name, email or id"`
@@ -406,7 +407,7 @@ type SearchTasksIn struct {
 	IncludeBody bool   `json:"include_body,omitempty" jsonschema:"return each task's full body"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"default 50, max 500"`
 	Offset      int    `json:"offset,omitempty"`
-	Sort        string `json:"sort,omitempty" jsonschema:"empty sorts by priority then due date; recent puts the most recently closed or changed first"`
+	Sort        string `json:"sort,omitempty" jsonschema:"empty sorts by best match with a query, else by priority then due date; recent puts the most recently closed or changed first"`
 }
 
 func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksIn) (TasksOut, error) {
@@ -423,8 +424,11 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		} else {
 			where += " AND t.deleted_at IS NULL"
 		}
+		var rank string
 		if q := strings.TrimSpace(in.Query); q != "" {
-			add(" AND (t.id = $%[1]d OR t.title ILIKE '%%' || $%[1]d || '%%' OR t.body ILIKE '%%' || $%[1]d || '%%')", q)
+			var match string
+			match, rank = matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "t.id", "t.title", "t.body")
+			where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
 		}
 		if in.Project != "" {
 			pr, err := c.resolveProject(in.Project)
@@ -491,6 +495,9 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		where += w
 		args = append(args, a...)
 		order := "t.status IN ('done', 'cancelled'), t.priority, t.due_at NULLS LAST, t.created_at"
+		if rank != "" {
+			order = rank + " + " + fmt.Sprintf(seenBoost, "task", "t") + " DESC, " + order
+		}
 		switch in.Sort {
 		case "":
 		case "recent":
@@ -563,11 +570,12 @@ type TaskDetailOut struct {
 	Comments []CommentOut `json:"comments"`
 	Events   []EventOut   `json:"events"`
 	Here     []HereOut    `json:"here" jsonschema:"others who have this task open right now"`
+	Viewed   []ViewedOut  `json:"viewed,omitempty" jsonschema:"for people: when others last opened it"`
 }
 
 func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskDetailOut, error) {
 	out := TaskDetailOut{Comments: []CommentOut{}, Events: []EventOut{}}
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		r, err := c.getTask(in.ID, true, false)
 		if err != nil {
 			return err
@@ -577,10 +585,13 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		if out.Task.Todos, err = c.todos(r.ID); err != nil {
 			return err
 		}
+		if out.Task.Related, err = c.related(r.ID); err != nil {
+			return err
+		}
 		// The assistant reads for someone else: the agent's own seen marks, alerts and presence stay as they are.
 		quiet := p.Via == ViaAssistant
 		if !quiet {
-			if err := c.markSeen(r.ID); err != nil {
+			if err := c.markSeen("task", r.ID); err != nil {
 				return err
 			}
 		}
@@ -595,7 +606,10 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 				return err
 			}
 		}
-		if out.Here, err = c.here(r.ID); err != nil {
+		if out.Here, err = c.here("presence", "task_id", r.ID); err != nil {
+			return err
+		}
+		if out.Viewed, err = c.viewed("task", r.ID); err != nil {
 			return err
 		}
 		rows, err := c.tx.Query(c.ctx, `SELECT c.id, c.author_id::text, coalesce(c.on_behalf_of::text, ''), c.body, c.created_at, c.edited_at, c.lookups, c.activity, c.options, c.blocks,
@@ -634,6 +648,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		slices.Reverse(out.Events)
 		return err
 	})
+	if p.IsGuest() {
+		out = guestView(out)
+	}
 	return out, err
 }
 
@@ -1503,7 +1520,7 @@ func clipQuote(s string) string {
 }
 
 func (s *Service) Comment(ctx context.Context, p *Principal, in CommentIn) (TaskDetailOut, error) {
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
 		}
@@ -1591,7 +1608,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 	}
 	// A person talking to an agent Handoff runs, the workspace's own or a persona (by @mention, or on a
 	// task it owns), gets an answer from it in this chat, once this comment is committed.
-	if !c.p.Member.IsAgent() {
+	if !c.p.Member.IsAgent() && !c.p.IsGuest() {
 		hosted, err := c.hosted()
 		if err != nil {
 			return err
@@ -1641,9 +1658,10 @@ func excerpt(s string) string {
 }
 
 type LinkIn struct {
-	Blocker string `json:"blocker" jsonschema:"task that must finish first"`
-	Blocked string `json:"blocked" jsonschema:"task that waits for it"`
-	Remove  bool   `json:"remove,omitempty" jsonschema:"remove the dependency instead"`
+	Blocker string `json:"blocker" jsonschema:"task that must finish first; with type=related, either task"`
+	Blocked string `json:"blocked" jsonschema:"task that waits for it; with type=related, the other task"`
+	Type    string `json:"type,omitempty" jsonschema:"blocks (default), or related: worth seeing together, neither waits on the other"`
+	Remove  bool   `json:"remove,omitempty" jsonschema:"remove the link instead"`
 }
 
 type LinkOut struct {
@@ -1656,6 +1674,15 @@ func (s *Service) Link(ctx context.Context, p *Principal, in LinkIn) (LinkOut, e
 	err := s.run(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
+		}
+		switch in.Type {
+		case "", "blocks":
+		case "related":
+			var err error
+			out, err = c.relate(in)
+			return err
+		default:
+			return errf(ErrInvalid, "type must be blocks or related")
 		}
 		if in.Remove {
 			a, err := c.getTask(in.Blocker, false, false)
@@ -1869,7 +1896,7 @@ type ReactOut struct {
 // React toggles the caller's emoji on a comment.
 func (s *Service) React(ctx context.Context, p *Principal, in ReactIn) (ReactOut, error) {
 	var out ReactOut
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		if err := p.require(ActUpdate); err != nil {
 			return err
 		}
@@ -1885,7 +1912,9 @@ func (s *Service) React(ctx context.Context, p *Principal, in ReactIn) (ReactOut
 		if err != nil {
 			return err
 		}
-		if _, err := c.getTask(taskID, false, false); err != nil {
+		if _, err := c.getTask(taskID, false, false); IsCode(err, ErrNotFound) {
+			return errf(ErrNotFound, "no comment %q", in.Comment) // which task it's on is not the caller's to know
+		} else if err != nil {
 			return err
 		}
 		// Toggles of the same reaction take turns, so each one sees the last one's result.

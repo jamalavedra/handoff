@@ -164,6 +164,9 @@ func catalogMark(apps []catalogApp) []string {
 }
 
 func (p *Principal) requirePerson() error {
+	if p.IsGuest() {
+		return ErrGuest
+	}
 	if p.Member.IsAgent() {
 		return errf(ErrForbidden, "apps are connected by people, for themselves")
 	}

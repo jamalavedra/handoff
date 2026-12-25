@@ -21,7 +21,8 @@ type NotificationOut struct {
 	At        string     `json:"at"`
 }
 
-// notify addresses a notification to one member; nobody is notified about their own actions.
+// notify addresses a notification to one member; nobody is notified about their own actions. Guests
+// have no inbox, and what a guest writes never sets an agent to work.
 func (c *call) notify(to *Member, kind, taskID, text string) error {
 	return c.notifyComment(to, kind, taskID, "", text)
 }
@@ -29,7 +30,7 @@ func (c *call) notify(to *Member, kind, taskID, text string) error {
 // notifyComment is notify for a message in the task's chat: the notification follows its edits and
 // goes when it's deleted.
 func (c *call) notifyComment(to *Member, kind, taskID, commentID, text string) error {
-	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" {
+	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" || to.Role == roleGuest || (c.p.IsGuest() && to.IsAgent()) {
 		return nil
 	}
 	_, err := c.tx.Exec(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt, comment_id)

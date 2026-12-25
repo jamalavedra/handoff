@@ -120,6 +120,9 @@ type Upload struct {
 
 func (s *Service) AddAttachment(ctx context.Context, p *Principal, in Upload) (AttachmentOut, error) {
 	var out AttachmentOut
+	if p.IsGuest() {
+		return out, ErrGuest
+	}
 	if len(in.Data) > MaxFileBytes {
 		return out, errf(ErrTooLarge, "files can be at most %d MB", MaxFileBytes>>20)
 	}
@@ -172,12 +175,26 @@ type File struct {
 // can carry a script (SVG, HTML, PDF) would run on the workspace's own address.
 func (f File) Inline() bool { return strings.HasPrefix(f.ContentType, "image/") }
 
+// GetFile is a file with its bytes. A guest gets only the ones the shared task shows them, in its text
+// or in a message from the workspace: the rest of its files weren't given to them.
 func (s *Service) GetFile(ctx context.Context, p *Principal, id string) (File, error) {
 	var out File
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		a, _, err := c.getAttachment(id)
 		if err != nil {
 			return err
+		}
+		if p.IsGuest() {
+			var shown bool
+			if err := c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE id = $1 AND strpos(body, $2) > 0)
+				OR EXISTS (SELECT 1 FROM comments c JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
+					WHERE c.task_id = $1 AND c.deleted_at IS NULL AND m.role <> 'guest' AND strpos(c.body, $2) > 0)`,
+				a.taskID, "/api/files/"+a.id).Scan(&shown); err != nil {
+				return err
+			}
+			if !shown {
+				return errf(ErrNotFound, "no file %q (or you can't see it)", id)
+			}
 		}
 		out.AttachmentOut = c.attachmentOut(a)
 		return c.tx.QueryRow(c.ctx, `SELECT data FROM attachments WHERE id = $1::uuid`, a.id).Scan(&out.Data)
@@ -225,6 +242,9 @@ type ReadAttachmentOut struct {
 
 func (s *Service) ReadAttachment(ctx context.Context, p *Principal, in AttachmentIDIn) (ReadAttachmentOut, error) {
 	var out ReadAttachmentOut
+	if p.IsGuest() {
+		return out, ErrGuest
+	}
 	f, err := s.GetFile(ctx, p, in.ID)
 	if err != nil {
 		return out, err

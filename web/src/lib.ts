@@ -35,7 +35,8 @@ export const api = {
   tool: <T>(name: string, input: unknown = {}) => req<T>("POST", `/api/tools/${name}`, input),
 };
 
-export type MemberRef = { id: string; name: string; kind: "human" | "agent"; emoji?: string };
+// guest: someone from outside the workspace, who sees only the tasks shared with them.
+export type MemberRef = { id: string; name: string; kind: "human" | "agent"; emoji?: string; guest?: boolean };
 
 export type Task = {
   id: string;
@@ -62,6 +63,8 @@ export type Task = {
   deleted_at?: string;
   blocked_by: string[];
   blocks: string[];
+  // linked as related, from either side (only from get_task)
+  related?: TaskRef[];
   ready: boolean;
   unseen?: boolean;
   // pending while the workspace's triage agent evaluates a new task.
@@ -89,6 +92,7 @@ export type PropValue = string | number | string[] | MemberRef;
 // A saved way to show a project's tasks: shared with everyone in it, or the reader's own.
 // A page is a view in the reader's sidebar; without a project, it shows their own tasks.
 export type SavedView = { id: string; name: string; project_id?: string; shared: boolean; page?: boolean; config: unknown };
+export type TaskRef = Pick<Task, "id" | "title" | "status">;
 
 // A note is a markdown document inside a project: the team's context for it, which the agent reads too.
 export type Note = {

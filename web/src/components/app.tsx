@@ -18,6 +18,7 @@ export function Who({ m, by }: { m?: MemberRef; by?: MemberRef }) {
     <span className="inline-flex items-center gap-1 text-foreground/80">
       <Icon className={cn("size-3.5", m.kind === "agent" ? "text-violet-600" : "text-muted-foreground")} />
       {m.name}
+      {m.guest && <span className="text-muted-foreground/70">(guest)</span>}
       {by && <span className="text-muted-foreground/70">for {by.name}</span>}
     </span>
   );

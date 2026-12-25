@@ -11,6 +11,8 @@ const verbs: Record<string, string> = {
   api_key_created: "created an API key", api_key_revoked: "revoked an API key", project_created: "created a project",
   triaged: "triaged", triage_failed: "couldn't triage", repeat_ended: "ended the repeating series of", run_now: "ran",
   member_invited: "invited someone", member_changed: "changed a member", org_changed: "changed workspace settings", project_changed: "changed a project",
+  related: "linked a related task to", unrelated: "unlinked a related task from",
+  shared: "shared", unshared: "stopped sharing",
   todos_added: "added todos to", todo_updated: "changed a todo on", todo_removed: "removed a todo from",
   file_added: "attached a file to", file_removed: "deleted a file from",
   reverted: "reverted a change to",

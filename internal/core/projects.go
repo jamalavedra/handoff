@@ -124,6 +124,12 @@ func (s *Service) ListProjects(ctx context.Context, p *Principal, _ struct{}) (L
 	var out ListProjectsOut
 	err := s.run(ctx, p, func(c *call) error {
 		var err error
+		if !p.Member.IsAgent() {
+			// People get them as their own sidebar lists them, so every picker follows it.
+			if c.visible, err = c.sidebarOrder(); err != nil {
+				return err
+			}
+		}
 		out.Projects, err = c.projectOuts()
 		return err
 	})

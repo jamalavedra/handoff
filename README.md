@@ -11,13 +11,16 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 ## What's in it
 
 **Tasks and notes**
-- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
+- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats, dependencies and related tasks. Finished work is Done; work that won't happen is archived from the ⋯ menu.
 - **Projects** are company-wide or private, with a list, a board and a table. Give one its own **properties** (select, multi-select, person, date, text, number) to track customers or candidates, and save **views** of it for yourself or everyone; agents read and set the same properties.
 - **Today** lists what's due or overdue for you across projects, and any filtered list can be saved as a page in your sidebar. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
 - **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages.
 - **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents, the workspace’s own included, can list them and read the text ones.
 - **Copy for agent** on a task, note or message copies a short block any connected agent can act on.
-
+- **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
+- **Your own sidebar**: pin projects on top and sort the rest into sections by dragging or from each row's menu. It follows you to every device, and project pickers use the same order.
+- **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
+- **Presence**: who is looking at a task or note right now, and when others last opened it.
 - A new workspace starts with a note and a few **example tasks**, which clear in one click.
 
 **The workspace's agent**
@@ -77,7 +80,7 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 
 | Variable | |
 |---|---|
-| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. |
+| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. |
 | `HANDOFF_BASE_URL` | Public URL, e.g. `https://tasks.example.com`. Workspaces are `https://<slug>.tasks.example.com`. |
 | `HANDOFF_SECRET` | 32+ random characters, the same on every server and kept across restarts; the server won't start without it outside dev mode. |
 | `HANDOFF_SINGLE_ORG`, `HANDOFF_SINGLE_ORG_NAME`, `HANDOFF_ADMIN_EMAIL` | Self-host one workspace directly on `HANDOFF_BASE_URL`. |
