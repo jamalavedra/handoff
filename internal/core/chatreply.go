@@ -144,8 +144,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			if err != nil {
 				return err
 			}
-			// Another agent asked on this task has been waiting its turn.
-			rows, err := tx.Query(ctx, `SELECT id::text FROM chat_replies WHERE task_id = $1 AND state = 'pending' AND agent_id::text <> $2 ORDER BY created_at LIMIT 1`, task, agentID)
+			// What else was asked on this task has been waiting its turn.
+			rows, err := tx.Query(ctx, `SELECT id::text FROM chat_replies WHERE task_id = $1 AND state = 'pending' ORDER BY created_at LIMIT 1`, task)
 			if err != nil {
 				return err
 			}
@@ -167,6 +167,9 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	}
 	person, err := s.Principal(ctx, org, author, "web")
 	if err != nil {
+		if IsCode(err, ErrForbidden) && kind == "take_on" {
+			s.pauseOrphan(ctx, j, task, agentID, trigger)
+		}
 		finish()
 		return
 	}
@@ -337,7 +340,7 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 	}
 	out, err := s.AssistantChat(ctx, person, AssistantChatIn{
 		Messages: msgs, Task: task, Turn: "agent-" + j.id,
-		note: note, shared: true, project: project, agent: agentID,
+		note: note, shared: true, guests: guests, project: project, agent: agentID,
 	})
 	defer s.progressDone(ctx, &progress{org: j.org, task: task, project: project, turn: "agent-" + j.id})
 	close(done)

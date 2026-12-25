@@ -890,6 +890,9 @@ func (c *call) nextOccurrence(r *taskRow, today time.Time) (*TaskOut, error) {
 	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks n SET repeat_day = $2, props = t.props, series_id = coalesce(t.series_id, t.id) FROM tasks t WHERE n.id = $1 AND t.id = $3`, id, day, r.ID); err != nil {
 		return nil, err
 	}
+	if err := c.copyShownFiles(r, id); err != nil {
+		return nil, err
+	}
 	n, err := c.getTask(id, false, false)
 	if err != nil {
 		return nil, err
@@ -1029,6 +1032,9 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 		}
 		if assignee != nil {
 			if err := c.notify(c.members[*assignee], "assigned", id, title); err != nil {
+				return "", false, err
+			}
+			if err := c.startNew(id, c.members[*assignee], repeat != "", triage != nil); err != nil {
 				return "", false, err
 			}
 		}
@@ -1228,7 +1234,7 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		}
 		put("props", props)
 		if len(changes) > 0 {
-			changed["props"] = changes
+			changed["props"], changed["props_project"] = changes, project
 		}
 	}
 	if len(set) == 0 {
@@ -1245,7 +1251,12 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		if hosted[newAssignee.ID] {
+		repeats := r.Repeat != ""
+		if in.Repeat != nil {
+			repeats = changed["repeat"] != ""
+		}
+		// An automation starts on its schedule, or with Run now.
+		if hosted[newAssignee.ID] && !repeats {
 			if err := c.requestAgent(agentRequest{kind: "take_on", task: r.ID, agent: newAssignee.ID, author: person, trigger: "assigned"}); err != nil {
 				return nil, err
 			}

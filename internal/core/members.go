@@ -125,6 +125,13 @@ func (c *call) eventsBy(where string, args []any, order string, limit int) ([]Ev
 		}
 		e.Actor, e.OnBehalfOf, e.At = c.ref(actor), c.ref(obo), ts(&at)
 		_ = json.Unmarshal(data, &e.Data)
+		// A task that moved keeps its history, but not what a project the reader can't see said about it.
+		if pr, ok := e.Data["props_project"].(string); ok {
+			if !c.canSeeProject(pr) {
+				delete(e.Data, "props")
+			}
+			delete(e.Data, "props_project")
+		}
 		if changed {
 			e.Data["excerpt"] = excerpt(body)
 		}

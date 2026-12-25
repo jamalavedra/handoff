@@ -291,14 +291,13 @@ func (s *Service) DeliverWebhooks(ctx context.Context) {
 func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 	var takeOns []replyJob
 	err := s.DB.InOrg(ctx, org, func(tx pgx.Tx) error {
-		// An automation assigned to an agent Handoff runs that came due is handed to it once, as Run now
-		// does; an occurrence that already had a take-on (run now, or handed over) isn't run again.
+		// An automation assigned to an agent Handoff runs that came due is handed to it, as Run now does.
 		rows, err := tx.Query(ctx, `INSERT INTO chat_replies (org_id, task_id, author_id, kind, agent_id, trigger)
 			SELECT t.org_id, t.id, t.created_by, 'take_on', t.assignee_id, 'schedule'
 			FROM tasks t JOIN `+hostedAgents+` ts ON ts.org_id = t.org_id AND ts.agent_id = t.assignee_id
 			JOIN members m ON m.org_id = t.org_id AND m.id = t.assignee_id AND m.status = 'active'
 			WHERE t.deleted_at IS NULL AND t.repeat <> '' AND t.status NOT IN ('done', 'cancelled') AND `+startsNow+`
-				AND NOT EXISTS (SELECT 1 FROM chat_replies r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.kind = 'take_on')
+				AND `+notYetRun+`
 			ON CONFLICT DO NOTHING RETURNING id::text`)
 		if err != nil {
 			return err

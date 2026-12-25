@@ -637,6 +637,7 @@ func (s *Service) failTriage(ctx context.Context, cl *triageClaim, agentID, reas
 		reason = reason[:300] + "…"
 	}
 	slog.Warn("triage failed", "task", cl.job.task, "reason", reason)
+	var held []replyJob
 	err := s.DB.InOrg(ctx, cl.job.org, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE tasks SET triage = 'failed', triage_error = $3, triage_claim = NULL, triage_claim_until = NULL
 			WHERE id = $1 AND triage = 'pending' AND triage_claim = $2`, cl.job.task, cl.token, reason)
@@ -647,10 +648,18 @@ func (s *Service) failTriage(ctx context.Context, cl *triageClaim, agentID, reas
 		// The event also tells open screens to refresh.
 		_, err = tx.Exec(ctx, `INSERT INTO events (org_id, task_id, actor_id, via, kind, data) VALUES ($1, $2, $3, 'triage', 'triage_failed', $4)`,
 			cl.job.org, cl.job.task, agentID, b)
+		if err != nil {
+			return err
+		}
+		held, err = releaseStart(ctx, tx, cl.job.org, cl.job.task)
 		return err
 	})
 	if err != nil {
 		slog.Error("triage: record failure", "task", cl.job.task, "err", err)
+		return
+	}
+	for _, j := range held {
+		s.enqueueReply(j)
 	}
 }
 
@@ -878,8 +887,19 @@ func (s *Service) applyTriage(ctx context.Context, agent *Principal, cl *triageC
 				to = c.taker(pick, cmp.Or(upd.Project, r.ProjectID))
 			}
 		}
-		if to != nil {
-			sugg.Work, sugg.blocks, sugg.Questions = "", nil, nil // that agent does the task
+		// An agent the text named, or that the creator gave it to, does the task too.
+		starts := to
+		if upd.Assignee != nil {
+			if m := c.members[*upd.Assignee]; m.IsAgent() {
+				starts = m
+			}
+		}
+		held, err := c.heldStart(r.ID)
+		if err != nil {
+			return err
+		}
+		if starts != nil || held {
+			sugg.Work, sugg.blocks, sugg.Questions = "", nil, nil
 		}
 		split, err := c.splitOff(r, t.Explicit, sugg.More)
 		if err != nil {
@@ -935,10 +955,19 @@ func (s *Service) applyTriage(ctx context.Context, agent *Principal, cl *triageC
 			if _, err := c.updateTask(UpdateTaskIn{ID: r.ID, Assignee: &to.ID}); err != nil {
 				return err
 			}
-			if err := c.startOn(r, to); err != nil {
+			changed = append(changed, "assignee")
+		}
+		if starts != nil {
+			if err := c.startOn(r, starts); err != nil {
 				return err
 			}
-			changed = append(changed, "assignee")
+		}
+		jobs, err := releaseStart(c.ctx, c.tx, c.p.Org.ID, r.ID)
+		if err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			c.after = append(c.after, func() { c.s.enqueueReply(j) })
 		}
 		if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET triage = 'done', triage_error = '', triage_claim = NULL, triage_claim_until = NULL WHERE id = $1`, r.ID); err != nil {
 			return err

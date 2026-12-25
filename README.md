@@ -31,6 +31,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
   - can have company: **personas** are agents with their own instructions, avatar and optional model, which answer when @mentioned and take on tasks the same way;
   - **runs automations**: repeating tasks assigned to it, at a time of day in your timezone or with Run now, and a **daily briefing** you turn on in one tap. Each keeps a **run history**: why it started, its steps, and where and why it stopped.
 - It reads the project's notes as context, and writes a note only when asked.
+- **In a task's chat it uses only what everyone who can open that task can see**, whoever asks; while a guest can read the chat, only that task. For private projects, ask the private assistant (⌘J). The daily briefing follows the same rule, so it leaves private projects out unless you move it into one.
+- A **scheduled run that fails** is tried again, up to three times a day, and its history says why.
 - **Background jobs**, work nobody waits for, run on the server with retries, and can use a separate, cheaper **background model**. A **monthly token cap** pauses them once the workspace's model calls reach it (they resume next month, or when the cap is raised); triage, chat and the assistant keep working. Admin → Triage shows this month's usage.
 - **Its work is visible**: live steps while it works, a trace under each reply ("Looked up Web search · 3 steps"), 👀 → ✅ on the message it answered, and a notification when it's done.
 - **Connections** to remote MCP servers give it tools: a free web search in one click, or your own servers with OAuth sign-in. Read-only tools are on by default; destructive ones can't be switched on.

@@ -355,3 +355,35 @@ func isText(data []byte) bool {
 
 // fileLink is a link or an inline image in a message that points at an attached file.
 var fileLink = regexp.MustCompile(`!?\[([^\]]*)\]\(/api/files/[^)]*\)`)
+
+// shownFile is where a text links to or shows an attached file.
+var shownFile = regexp.MustCompile(`/api/files/([0-9a-f-]{36})`)
+
+// copyShownFiles gives a repeating task's next occurrence its own copy of the files its text shows, so they
+// outlive the finished one. With no room left the text keeps pointing at the old ones.
+// shortcut: each occurrence stores the bytes again; share them when a daily task with big pictures fills the workspace.
+func (c *call) copyShownFiles(from *taskRow, to string) error {
+	body := from.Body
+	for _, m := range shownFile.FindAllStringSubmatch(from.Body, -1) {
+		if !strings.Contains(body, m[0]) {
+			continue // shown twice, copied once
+		}
+		var id string
+		err := c.tx.QueryRow(c.ctx, `INSERT INTO attachments (org_id, task_id, name, content_type, size, data, created_by)
+			SELECT org_id, $3, name, content_type, size, data, created_by FROM attachments a WHERE id = $1::uuid AND task_id = $2 AND deleted_at IS NULL
+				AND size + (SELECT coalesce(sum(size), 0) FROM attachments WHERE deleted_at IS NULL) <= $4
+			RETURNING id::text`, m[1], from.ID, to, maxWorkspaceBytes).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		body = strings.ReplaceAll(body, m[0], "/api/files/"+id)
+	}
+	if body == from.Body {
+		return nil
+	}
+	_, err := c.tx.Exec(c.ctx, `UPDATE tasks SET body = $2 WHERE id = $1`, to, body)
+	return err
+}

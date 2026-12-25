@@ -68,7 +68,7 @@ func nextOf(t *testing.T, e *env, p *core.Principal, id string) (next string) {
 
 func TestRunHistory(t *testing.T) {
 	model, _ := scriptedModel(t,
-		calls(toolCall("c1", "create_tasks", map[string]any{"tasks": []map[string]any{{"title": "Chase the invoice"}, {"title": "Board pay", "project": "Board"}}})),
+		calls(toolCall("c1", "create_tasks", map[string]any{"tasks": []map[string]any{{"title": "Chase the invoice"}, {"title": "Board pay"}}})),
 		say("Two things came up."),
 		say("Nothing new."),
 	)
@@ -93,7 +93,14 @@ func TestRunHistory(t *testing.T) {
 	if last := d.Comments[len(d.Comments)-1]; last.ID != r.ReplyID || last.Body != "Two things came up." {
 		t.Fatalf("reply %s, last comment %+v", r.ReplyID, last)
 	}
-	// Someone who can't see a task it made isn't told of it.
+	// Someone who can't see a task it made, now that it moved, isn't told of it.
+	for _, ref := range r.Touched {
+		if ref.Title == "Board pay" {
+			if _, err := e.s.UpdateTask(e.ctx, admin, core.UpdateTaskIn{ID: ref.ID, Project: "Board"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if r := waitRuns(t, e, bob, id, 1)[0]; len(r.Touched) != 1 || r.Touched[0].Title != "Chase the invoice" {
 		t.Fatalf("touched, as Bob: %+v", r.Touched)
 	}

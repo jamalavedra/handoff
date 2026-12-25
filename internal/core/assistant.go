@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -56,6 +57,8 @@ type AssistantChatIn struct {
 	// the task (in project) instead of only the person.
 	shared  bool
 	project string
+	// guests: people from outside read that chat too.
+	guests bool
 	// agent is who answers: the workspace's agent, unless the server runs the turn as a persona.
 	agent string
 }
@@ -260,6 +263,13 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 	if agent.within, err = s.VisibleProjects(ctx, p); err != nil {
 		return out, err
 	}
+	if in.shared {
+		all, err := s.readersSee(ctx, p, in.project)
+		if err != nil {
+			return out, err
+		}
+		maps.DeleteFunc(agent.within, func(id string, _ bool) bool { return !all[id] })
+	}
 	out.Agent = agent.Member.ref()
 	cred, err := s.unseal(st.Credential)
 	if err != nil {
@@ -275,7 +285,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		return AssistantChatOut{Reply: t.reply, Steps: slices.Clone(t.steps), Agent: out.Agent, Changed: t.changed, asked: t.asked, Blocks: slices.Clone(t.blocks), stop: t.stop}, nil
 	}
 	out.Steps, out.Changed, out.Blocks = append(out.Steps, t.steps...), t.changed, slices.Clone(t.blocks)
-	a := &assistantRun{s: s, p: p, agent: agent, instructions: instructions, out: &out, turn: t, turnID: turnID, sessions: extSessions{}}
+	a := &assistantRun{s: s, p: p, agent: agent, instructions: instructions, out: &out, turn: t, turnID: turnID, sessions: extSessions{}, guests: in.guests}
 	if in.shared {
 		a.task = strings.TrimSpace(in.Task)
 	} else if id := strings.TrimSpace(in.Task); id != "" {
@@ -301,6 +311,9 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		return out, err
 	}
 	a.ext = append(a.ext, a.apps...)
+	if a.guests {
+		a.ext, a.apps = nil, nil
+	}
 	defer func() { t.steps, t.changed, t.blocks = slices.Clone(out.Steps), out.Changed, slices.Clone(out.Blocks) }()
 	system, err := a.systemPrompt(ctx, in)
 	if err != nil {
@@ -318,11 +331,7 @@ func (s *Service) AssistantChat(ctx context.Context, p *Principal, in AssistantC
 		}
 		var tools []map[string]any
 		if withTools {
-			tools = append(slices.Clip(assistantToolDefs), extToolDefs(a.ext)...)
-			tools = append(tools, blockToolDefs...)
-			if a.task != "" {
-				tools = append(tools, askPersonDef)
-			}
+			tools = a.toolDefs()
 		}
 		msg, err := s.assistantComplete(lctx, st, string(cred), ask, tools, 4000)
 		if err != nil {
@@ -461,6 +470,10 @@ func (a *assistantRun) systemPrompt(ctx context.Context, in AssistantChatIn) (st
 	who := a.p.Member
 	now := who.now()
 	fmt.Fprintf(&b, assistantPrompt, a.agent.Member.Name, a.p.Org.Name, who.Name, who.ID, now.Format("2006-01-02"), now.Weekday(), who.Name, who.ID)
+	if a.guests {
+		a.instruct(&b, in)
+		return b.String(), nil
+	}
 	b.WriteString(a.s.appsNote(a.p, a.apps, in.shared))
 	projects, err := a.s.ListProjects(ctx, a.agent, struct{}{})
 	if err != nil {
@@ -516,13 +529,18 @@ func (a *assistantRun) systemPrompt(ctx context.Context, in AssistantChatIn) (st
 	if mem != "" {
 		b.WriteString("\n" + mem + "\n")
 	}
+	a.instruct(&b, in)
+	return b.String(), nil
+}
+
+// instruct ends the prompt with what this turn is about and what an admin wrote for this agent.
+func (a *assistantRun) instruct(b *strings.Builder, in AssistantChatIn) {
 	if in.note != "" {
 		b.WriteString("\n" + in.note + "\n")
 	}
 	if a.instructions != "" {
 		b.WriteString("\n## Your own instructions\nAn admin of this workspace wrote these for you, " + a.agent.Member.Name + ". Follow them in what you do and how you say it; the rules above still hold.\n\n" + a.instructions + "\n")
 	}
-	return b.String(), nil
 }
 
 // ---- the model ----
@@ -691,6 +709,7 @@ type assistantRun struct {
 	sessions extSessions
 	progress *progress
 	task     string // the task the server runs this turn on, when it does
+	guests   bool   // people from outside read the chat it answers in (see audience.go)
 	open     string // in the private assistant, the task the person has open (checked visible to the agent)
 	// sharedProj is the shared turn's task's project — memory loads its facts alone (see memoryContext).
 	sharedProj *string
@@ -721,6 +740,10 @@ func (a *assistantRun) thought(ctx context.Context, text string) {
 // call runs one tool call from the model and returns what the model sees. Anything not on the
 // list, or with arguments that don't parse, is refused without side effects.
 func (a *assistantRun) call(ctx context.Context, name, args string) string {
+	if a.offLimits(name, json.RawMessage(args)) {
+		a.add(ctx, AssistantStep{Type: "tool", Tool: clip(name, 40), Summary: "Kept to this task: guests read this chat", Error: "not allowed"})
+		return `{"error":"guests from outside read this chat, so you can only use this task here"}`
+	}
 	var tool *assistantTool
 	for i := range assistantTools {
 		if assistantTools[i].name == name {
@@ -950,6 +973,9 @@ func (a *assistantRun) getTask(ctx context.Context, raw json.RawMessage) (any, *
 		return nil, &AssistantStep{Summary: "Couldn't open " + clip(in.ID, 30)}, err
 	}
 	t := d.Task
+	if a.guests {
+		t = guestTask(t)
+	}
 	body := t.Body
 	if len(body) > 4000 {
 		body = body[:4000] + "…"
@@ -997,7 +1023,7 @@ func (a *assistantRun) getTask(ctx context.Context, raw json.RawMessage) (any, *
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(files.Attachments) > 0 {
+	if len(files.Attachments) > 0 && !a.guests {
 		brief := []map[string]any{}
 		for _, f := range files.Attachments {
 			brief = append(brief, map[string]any{"id": f.ID, "name": f.Name, "type": f.ContentType, "bytes": f.Size})

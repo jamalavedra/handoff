@@ -177,6 +177,24 @@ func (s *Service) endRun(ctx context.Context, j replyJob, task, reason, note str
 		reply_comment_id = nullif($7, '')::uuid WHERE id = $1 AND ended_at IS NULL`, j.id, stopStatus[reason], reason, note, b, touchedTasks(steps, task), reply)
 }
 
+// pauseOrphan stops an automation whose maker has left: an agent works for a person, and nobody else asked
+// for this. Its history says why.
+func (s *Service) pauseOrphan(ctx context.Context, j replyJob, task, agent, trigger string) {
+	var paused bool
+	err := s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE tasks SET paused = true, updated_at = now() WHERE id = $1 AND repeat <> ''`, task)
+		paused = err == nil && tag.RowsAffected() > 0
+		return err
+	})
+	if err != nil {
+		slog.Error("automation run: pause", "task", task, "err", err)
+	}
+	if paused {
+		s.startRun(ctx, j, task, agent, trigger)
+		s.endRun(ctx, j, task, stopClaimFailed, "Paused: the person who set this up has left. Make a new automation to go on.", nil, "")
+	}
+}
+
 func (s *Service) saveRun(ctx context.Context, j replyJob, sql string, args ...any) {
 	ctx = context.WithoutCancel(ctx)
 	if err := s.DB.InOrg(ctx, j.org, func(tx pgx.Tx) error {

@@ -59,7 +59,7 @@ export function ShareDialog({ task, open, onClose, onCopy }: { task: string; ope
     <Dialog open={open} onOpenChange={(o) => { if (!o) { share.reset(); onClose(); } }}>
       <DialogContent className="max-h-[80dvh] overflow-y-auto rounded-2xl sm:max-w-md">
         <DialogTitle>Share this task</DialogTitle>
-        <DialogDescription>Guests see this task's text, todos and chat, and can write in the chat. They see nothing else in the workspace.</DialogDescription>
+        <DialogDescription>Guests see this task's text, todos and chat, with the files shown there, and can write in the chat. They see nothing else in the workspace.</DialogDescription>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); share.mutate(email.trim()); }}>
           <Input required type="email" autoFocus placeholder="name@example.com" aria-label="Guest's email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button type="submit" disabled={share.isPending}>{share.isPending ? "Sharing…" : "Share"}</Button>

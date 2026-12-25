@@ -70,6 +70,9 @@ func (s *Service) EditComment(ctx context.Context, p *Principal, in EditCommentI
 		if err := c.renotify(r, body); err != nil {
 			return err
 		}
+		if err := c.unlearn(r); err != nil {
+			return err
+		}
 		return c.event(r.taskID, "comment_edited", map[string]any{"comment_id": r.id})
 	})
 	if err != nil {
@@ -179,6 +182,9 @@ func (s *Service) DeleteComment(ctx context.Context, p *Principal, in CommentIDI
 			if _, err := c.tx.Exec(c.ctx, q, r.id); err != nil {
 				return err
 			}
+		}
+		if err := c.unlearn(r); err != nil {
+			return err
 		}
 		return c.event(r.taskID, "comment_deleted", map[string]any{"comment_id": r.id})
 	})

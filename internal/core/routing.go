@@ -1,9 +1,12 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Routing rules: each agent can say in plain words what it takes on. When a new task has no owner and
@@ -146,8 +149,44 @@ func (c *call) startOn(r *taskRow, agent *Member) error {
 		return err
 	}
 	person := c.requester(r)
-	if !hosted[agent.ID] || person == nil {
+	if !hosted[agent.ID] || person == nil || r.Repeat != "" {
 		return nil
 	}
 	return c.requestAgent(agentRequest{kind: "take_on", task: r.ID, agent: agent.ID, author: person, trigger: "assigned"})
+}
+
+// startNew sets an agent Handoff runs to work on a task made for it. While triage tidies the task up the
+// request is held, so the two don't change it at once; triage lets it go, or the hold runs out.
+func (c *call) startNew(taskID string, agent *Member, repeats, triage bool) error {
+	person := c.asker(agent)
+	if person == nil || repeats {
+		return nil
+	}
+	hosted, err := c.hosted()
+	if err != nil || !hosted[agent.ID] {
+		return err
+	}
+	if err := c.requestAgent(agentRequest{kind: "take_on", task: taskID, agent: agent.ID, author: person, trigger: "assigned"}); err != nil || !triage {
+		return err
+	}
+	_, err = c.tx.Exec(c.ctx, `UPDATE chat_replies SET claim_until = now() + interval '5 minutes' WHERE task_id = $1 AND kind = 'take_on' AND attempts = 0`, taskID)
+	return err
+}
+
+// heldStart is whether an agent waits for triage to finish with the task.
+func (c *call) heldStart(taskID string) (held bool, err error) {
+	err = c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM chat_replies WHERE task_id = $1 AND kind = 'take_on' AND state = 'pending' AND attempts = 0)`, taskID).Scan(&held)
+	return held, err
+}
+
+// releaseStart lets a held agent start.
+func releaseStart(ctx context.Context, tx pgx.Tx, org, taskID string) ([]replyJob, error) {
+	rows, err := tx.Query(ctx, `UPDATE chat_replies SET claim_until = NULL WHERE task_id = $1 AND kind = 'take_on' AND state = 'pending' AND attempts = 0 RETURNING id::text`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (replyJob, error) {
+		j := replyJob{org: org}
+		return j, r.Scan(&j.id)
+	})
 }

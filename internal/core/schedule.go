@@ -20,6 +20,17 @@ const taskZone = `coalesce((SELECT nullif(m.timezone, '') FROM members m WHERE m
 const startsNow = `NOT t.paused AND t.due_at IS NOT NULL
 	AND ((t.due_at AT TIME ZONE 'UTC')::date + coalesce(nullif(t.run_at, ''), '00:00')::time) AT TIME ZONE ` + taskZone + ` <= now()`
 
+// notYetRun leaves out an occurrence that is running, that ran this period (it stays open when it needs
+// someone), or that failed just now or three times today. trigger ” is a run from before the history.
+const notYetRun = `NOT EXISTS (SELECT 1 FROM chat_replies r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.kind = 'take_on'
+		AND (r.state = 'pending' OR r.trigger = ''))
+	AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.trigger IN ('schedule', 'run_now')
+		AND CASE WHEN r.status = 'failed' THEN r.ended_at > now() - interval '15 minutes'
+			ELSE r.started_at > now() - CASE t.repeat WHEN 'weekly' THEN interval '6 days' WHEN 'biweekly' THEN interval '13 days'
+				WHEN 'monthly' THEN interval '27 days' WHEN 'yearly' THEN interval '364 days' ELSE interval '20 hours' END END)
+	AND (SELECT count(*) FROM automation_runs r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.status = 'failed'
+		AND r.started_at > now() - interval '20 hours') < 3`
+
 var clockTime = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 func parseRunAt(s string) (string, error) {

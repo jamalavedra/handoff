@@ -108,7 +108,7 @@ export function PropertyField({ property: p, value, onChange, disabled, classNam
         disabled={disabled}
         defaultValue={now}
         maxLength={2000}
-        onBlur={(e) => { const v = e.target.value.trim(); if (v !== now && !e.target.validity.badInput) onChange(!v ? null : p.type === "number" ? Number(v) : v); }}
+        onBlur={(e) => { const v = e.target.value.trim(); if (v !== now.replace(/[\r\n]/g, "").trim() && !e.target.validity.badInput) onChange(!v ? null : p.type === "number" ? Number(v) : v); }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape") { e.currentTarget.value = now; e.currentTarget.blur(); }
