@@ -107,7 +107,7 @@ func TestGuestRoutes(t *testing.T) {
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/oauth/request/x"}, {"POST", "/api/oauth/consent"}, {"GET", "/oauth/mcp/callback?state=x&code=y"},
 		{"GET", "/api/agents/x/keys"}, {"POST", "/api/agents/x/keys"}, {"DELETE", "/api/agents/x/keys/y"},
-		{"GET", "/api/beads/export"}, {"POST", "/api/beads/import"},
+		{"GET", "/api/beads/export"}, {"POST", "/api/beads/import"}, {"POST", "/api/app/code"},
 	} {
 		if code, out := g.do(r.method, g.acme+r.path, map[string]any{}, nil); code != 403 {
 			t.Errorf("%s %s: %d %v", r.method, r.path, code, out)
