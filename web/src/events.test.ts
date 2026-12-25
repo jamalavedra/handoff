@@ -36,5 +36,6 @@ test("todos read as steps", () => {
 test("note updates say whether the title or the text changed", () => {
   assert.equal(eventDetail(ev("note_updated", { note_id: "n", title: "T", project_id: "p", body: "replaced", previous_body: "x" })), "text");
   assert.equal(eventDetail(ev("note_updated", { note_id: "n", title: "T", from_title: "Old", project_id: "p" })), "title");
+  assert.equal(eventDetail(ev("file_added", { attachment_id: "a", file: "plan.pdf" })), "plan.pdf");
   assert.equal(verb(ev("note_created", { note_id: "n", title: "T" })), "wrote a note");
 });

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { cn, localDrafts } from "../lib";
 import { Markdown } from "./markdown";
 import type { Caret } from "./rich-editor";
+import { useUpload } from "@/hooks/use-files";
 
 // The editor (Tiptap/ProseMirror) is a sizeable chunk; load it when someone heads for the note.
 const loadEditor = () => import("./rich-editor");
@@ -22,6 +23,7 @@ export function DocEditor({ id, body, name, empty, onSave, disabled }: { id: str
   const [lost, setLost] = useState(() => drafts.get(id));
   // Just-saved text, shown until the refetched task catches up.
   const [saved, setSaved] = useState<{ text: string; over: string } | null>(null);
+  const { upload } = useUpload({ note: id });
   const view = useRef<HTMLDivElement>(null);
   const shown = saved && saved.over === body ? saved.text : body;
 
@@ -37,6 +39,7 @@ export function DocEditor({ id, body, name, empty, onSave, disabled }: { id: str
           changed={body !== editing.base && !(saved && saved.over === body)}
           placeholder="Write, or type ## for a heading, - for a list, [] for a checklist…"
           caret={editing.caret}
+          upload={upload}
           onSave={(md) => onSave(md).then(() => { drafts.drop(id); setLost(null); })}
           onSaved={(text) => { setSaved({ text, over: body }); setEditing((e) => e && { ...e, base: text, draft: undefined }); }}
           onLost={(md) => { drafts.set(id, md); toast.error(`Couldn't save your edits to “${name}”. Open it again to restore them.`); }}

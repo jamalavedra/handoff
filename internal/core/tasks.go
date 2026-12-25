@@ -97,7 +97,7 @@ const taskSelect = `SELECT t.id, t.project_id::text, t.title, t.body, t.status, 
 // agentNote is the start of the newest comment by an agent: what it last said about the task.
 const agentNote = `coalesce((SELECT left(cm.body, 200) FROM comments cm
 	JOIN members am ON am.org_id = cm.org_id AND am.id = cm.author_id AND am.kind = 'agent'
-	WHERE cm.org_id = t.org_id AND cm.task_id = t.id ORDER BY cm.created_at DESC LIMIT 1), '')`
+	WHERE cm.org_id = t.org_id AND cm.task_id = t.id AND cm.deleted_at IS NULL ORDER BY cm.created_at DESC LIMIT 1), '')`
 
 // unseen: someone else changed the task after the caller last opened it.
 const unseen = `EXISTS (SELECT 1 FROM events e WHERE e.org_id = t.org_id AND e.task_id = t.id
@@ -469,6 +469,7 @@ type CommentOut struct {
 	OnBehalfOf *MemberRef    `json:"on_behalf_of,omitempty"`
 	Body       string        `json:"body"`
 	CreatedAt  string        `json:"created_at"`
+	EditedAt   string        `json:"edited_at,omitempty"`
 	Reactions  []ReactionOut `json:"reactions"`
 	Lookups    []Lookup      `json:"lookups,omitempty"`
 	Options    []string      `json:"options,omitempty" jsonschema:"quick answers the agent offered with its question"`
@@ -485,6 +486,7 @@ type ReplyRef struct {
 	Author  *MemberRef `json:"author"`
 	Excerpt string     `json:"excerpt"`
 	Quoted  bool       `json:"quoted,omitempty" jsonschema:"the excerpt is the part quoted, not just the start"`
+	Deleted bool       `json:"deleted,omitempty" jsonschema:"the message was deleted since; the excerpt only says so"`
 }
 
 // Lookup is one call the agent made to a connected service while working on a message.
@@ -543,9 +545,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		if out.Here, err = c.here(r.ID); err != nil {
 			return err
 		}
-		rows, err := c.tx.Query(c.ctx, `SELECT c.id, c.author_id::text, coalesce(c.on_behalf_of::text, ''), c.body, c.created_at, c.lookups, c.activity, c.options, c.blocks,
-				coalesce(rc.id::text, ''), coalesce(rc.author_id::text, ''), coalesce(c.quote, ''), coalesce(rc.body, '')
-			FROM comments c LEFT JOIN comments rc ON rc.id = c.reply_to WHERE c.task_id = $1 ORDER BY c.created_at`, r.ID)
+		rows, err := c.tx.Query(c.ctx, `SELECT c.id, c.author_id::text, coalesce(c.on_behalf_of::text, ''), c.body, c.created_at, c.edited_at, c.lookups, c.activity, c.options, c.blocks,
+				coalesce(rc.id::text, ''), coalesce(rc.author_id::text, ''), coalesce(c.quote, ''), coalesce(rc.body, ''), rc.deleted_at IS NOT NULL
+			FROM comments c LEFT JOIN comments rc ON rc.id = c.reply_to WHERE c.task_id = $1 AND c.deleted_at IS NULL ORDER BY c.created_at`, r.ID)
 		if err != nil {
 			return err
 		}
@@ -553,12 +555,16 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 			var co CommentOut
 			var author, obo, replyID, replyAuthor, quote, replyBody string
 			var at time.Time
-			if err := rows.Scan(&co.ID, &author, &obo, &co.Body, &at, &co.Lookups, &co.Activity, &co.Options, &co.Blocks, &replyID, &replyAuthor, &quote, &replyBody); err != nil {
+			var edited *time.Time
+			var replyDeleted bool
+			if err := rows.Scan(&co.ID, &author, &obo, &co.Body, &at, &edited, &co.Lookups, &co.Activity, &co.Options, &co.Blocks, &replyID, &replyAuthor, &quote, &replyBody, &replyDeleted); err != nil {
 				rows.Close()
 				return err
 			}
-			co.Author, co.OnBehalfOf, co.CreatedAt, co.Reactions = c.ref(author), c.ref(obo), ts(&at), []ReactionOut{}
-			if replyID != "" {
+			co.Author, co.OnBehalfOf, co.CreatedAt, co.EditedAt, co.Reactions = c.ref(author), c.ref(obo), ts(&at), ts(edited), []ReactionOut{}
+			if replyDeleted {
+				co.ReplyTo = &ReplyRef{ID: replyID, Author: c.ref(replyAuthor), Excerpt: messageDeleted, Deleted: true}
+			} else if replyID != "" {
 				co.ReplyTo = &ReplyRef{ID: replyID, Author: c.ref(replyAuthor), Excerpt: quote, Quoted: quote != ""}
 				if quote == "" {
 					co.ReplyTo.Excerpt = excerpt(strings.Join(strings.Fields(replyBody), " "))
@@ -1424,9 +1430,9 @@ func (s *Service) Comment(ctx context.Context, p *Principal, in CommentIn) (Task
 }
 
 func (c *call) addComment(taskID, body string, x commentExtra) error {
-	body = strings.TrimSpace(body)
-	if body == "" || len(body) > 20000 {
-		return errf(ErrInvalid, "comment must be 1-20000 characters")
+	body, err := cleanComment(body)
+	if err != nil {
+		return err
 	}
 	var commentID string
 	var lk, act []byte
@@ -1447,7 +1453,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 	var replyTo, quote *string
 	if x.replyTo != "" {
 		var id string
-		err := c.tx.QueryRow(c.ctx, `SELECT id::text FROM comments WHERE id::text = $1 AND task_id = $2`, x.replyTo, taskID).Scan(&id)
+		err := c.tx.QueryRow(c.ctx, `SELECT id::text FROM comments WHERE id::text = $1 AND task_id = $2 AND deleted_at IS NULL`, x.replyTo, taskID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errf(ErrInvalid, "reply_to %q is not a comment on this task", x.replyTo)
 		}
@@ -1468,7 +1474,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		return err
 	}
 	// The person the agent did this for hears that it's done (once: not also as a mention).
-	if err := c.notifyDone(x.done, taskID, body); err != nil {
+	if err := c.notifyDone(x.done, taskID, commentID, body); err != nil {
 		return err
 	}
 	mentioned := c.mentioned(body)
@@ -1476,7 +1482,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		if x.done != nil && m.ID == x.done.ID {
 			continue
 		}
-		if err := c.notify(m, "mention", taskID, body); err != nil {
+		if err := c.notifyComment(m, "mention", taskID, commentID, body); err != nil {
 			return err
 		}
 	}
@@ -1487,7 +1493,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		return err
 	}
 	if a := c.members[assignee]; a != nil && a.IsAgent() && !slices.Contains(mentioned, a) {
-		if err := c.notify(a, "mention", taskID, body); err != nil {
+		if err := c.notifyComment(a, "mention", taskID, commentID, body); err != nil {
 			return err
 		}
 	}
@@ -1530,6 +1536,7 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 }
 
 func excerpt(s string) string {
+	s = fileLink.ReplaceAllString(s, "$1")
 	if r := []rune(s); len(r) > 140 {
 		return string(r[:140]) + "…"
 	}
@@ -1774,7 +1781,7 @@ func (s *Service) React(ctx context.Context, p *Principal, in ReactIn) (ReactOut
 			return errf(ErrInvalid, "emoji must be a single emoji, like ✅ or 👀")
 		}
 		var taskID string
-		err := c.tx.QueryRow(c.ctx, `SELECT task_id FROM comments WHERE id::text = $1`, strings.TrimSpace(in.Comment)).Scan(&taskID)
+		err := c.tx.QueryRow(c.ctx, `SELECT task_id FROM comments WHERE id::text = $1 AND deleted_at IS NULL`, strings.TrimSpace(in.Comment)).Scan(&taskID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errf(ErrNotFound, "no comment %q", in.Comment)
 		}

@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { api, type Task } from "../lib";
+import { agentBlock, type AgentTarget } from "../copy-agent";
 import { createHistory } from "../undo";
 import { typing } from "./shortcuts";
 import { dueLabel, isoDate } from "../quickadd";
@@ -32,6 +33,15 @@ export function patchTask(qc: QueryClient, id: string, patch: Partial<Task>) {
     else if (data?.tasks) qc.setQueryData(key, { ...data, tasks: apply(data.tasks) });
   }
   return () => lists.forEach(([key, data]) => qc.setQueryData(key, data));
+}
+
+// copyText puts text on the clipboard and says so.
+export function copyText(text: string, done: string, description?: string) {
+  navigator.clipboard?.writeText(text).then(() => toast(done, { description }), () => toast.error("Couldn't copy it"));
+}
+
+export function copyForAgent(t: AgentTarget) {
+  copyText(agentBlock(t, window.location.origin), "Copied for agent", "Paste it to any agent connected to Handoff.");
 }
 
 type Step = { label: string; undo: () => Promise<unknown>; redo?: () => Promise<unknown> };

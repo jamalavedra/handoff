@@ -7,7 +7,7 @@ const win = new Window();
 const g = globalThis as Record<string, unknown>;
 for (const k of ["window", "document", "navigator", "DOMParser", "Node", "HTMLElement", "Element", "getComputedStyle", "MutationObserver"]) g[k] ??= (win as unknown as Record<string, unknown>)[k];
 const { Editor } = await import("@tiptap/core");
-const { richExtensions, toMarkdown } = await import("./richtext.ts");
+const { insertFile, richExtensions, toMarkdown, uploadsDone } = await import("./richtext.ts");
 
 const load = (md: string) => new Editor({ extensions: richExtensions(), content: md });
 const roundTrip = (md: string) => toMarkdown(load(md));
@@ -114,4 +114,51 @@ test("with breaks, a task's plain lines stay lines and its markdown stays as wri
   e.commands.setHardBreak();
   e.commands.insertContent("two");
   assert.equal(toMarkdown(e), "one\ntwo");
+});
+
+const settle = () => new Promise((r) => setTimeout(r));
+const withUploads = (md: string) => {
+  const sent: { file: File; finish: (f?: { id: string; name: string; content_type: string }) => void }[] = [];
+  const upload = (file: File) => new Promise<{ id: string; name: string; content_type: string } | undefined>((finish) => sent.push({ file, finish }));
+  const e = new Editor({ extensions: richExtensions("", { upload }), content: md });
+  return { e, upload, sent, shown: () => e.view.dom.querySelectorAll(".upload-placeholder").length };
+};
+
+test("an uploaded image lands where it was put, even if the text moved meanwhile", async () => {
+  const { e, upload, sent, shown } = withUploads("one two");
+  assert.equal(uploadsDone(e), undefined);
+  insertFile(e, upload, new File(["x"], "shot.png"), 5); // before "two"
+  assert.equal(shown(), 1);
+  assert.equal(toMarkdown(e), "one two"); // the placeholder is never saved
+  e.commands.insertContentAt(1, "zero ");
+  const done = uploadsDone(e);
+  sent[0].finish({ id: "7", name: "shot.png", content_type: "image/png" });
+  await done;
+  assert.equal(toMarkdown(e), "zero one ![shot.png](/api/files/7)two");
+  assert.equal(shown(), 0);
+  await settle();
+  assert.equal(uploadsDone(e), undefined);
+});
+
+test("other files and failed uploads leave the text alone", async () => {
+  const { e, upload, sent, shown } = withUploads("text");
+  for (const n of ["plan.pdf", "big.png"]) insertFile(e, upload, new File(["x"], n), 1);
+  const done = uploadsDone(e);
+  sent[0].finish({ id: "8", name: "plan.pdf", content_type: "application/pdf" });
+  sent[1].finish();
+  await done;
+  assert.equal(toMarkdown(e), "text");
+  assert.equal(shown(), 0);
+});
+
+test("pasting a picture uploads it; an editor closed meanwhile is left alone", async () => {
+  const { e, sent } = withUploads("text");
+  const paste = (types: string[]) => e.view.someProp("handlePaste", (f) => f(e.view, { clipboardData: { files: [new File(["x"], "image.png")], types, getData: () => "" } } as unknown as ClipboardEvent, null as never)) ?? false;
+  assert.equal(paste(["text/plain", "text/html", "Files"]), false);
+  assert.equal(paste(["Files"]), true);
+  assert.equal(sent.length, 1);
+  const done = uploadsDone(e);
+  e.destroy();
+  sent[0].finish({ id: "9", name: "image.png", content_type: "image/png" });
+  await done;
 });

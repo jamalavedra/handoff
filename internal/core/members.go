@@ -95,8 +95,9 @@ func (c *call) events(where string, args []any, limit int, asc bool) ([]EventOut
 func (c *call) eventsBy(where string, args []any, order string, limit int) ([]EventOut, error) {
 	args = append(args, limit)
 	rows, err := c.tx.Query(c.ctx, fmt.Sprintf(`SELECT e.id, e.xid::text::bigint, coalesce(e.task_id, ''), coalesce(t.title, ''), e.actor_id::text,
-		coalesce(e.on_behalf_of::text, ''), e.via, e.kind, e.data, e.created_at
+		coalesce(e.on_behalf_of::text, ''), e.via, e.kind, e.data, e.created_at, cm.id IS NOT NULL, coalesce(cm.body, '')
 		FROM events e LEFT JOIN tasks t ON t.org_id = e.org_id AND t.id = e.task_id
+		`+changedComment+`
 		WHERE %s ORDER BY %s LIMIT $%d`, where, order, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -108,11 +109,16 @@ func (c *call) eventsBy(where string, args []any, order string, limit int) ([]Ev
 		var actor, obo string
 		var data []byte
 		var at time.Time
-		if err := rows.Scan(&e.ID, &e.xid, &e.TaskID, &e.TaskTitle, &actor, &obo, &e.Via, &e.Kind, &data, &at); err != nil {
+		var changed bool
+		var body string
+		if err := rows.Scan(&e.ID, &e.xid, &e.TaskID, &e.TaskTitle, &actor, &obo, &e.Via, &e.Kind, &data, &at, &changed, &body); err != nil {
 			return nil, err
 		}
 		e.Actor, e.OnBehalfOf, e.At = c.ref(actor), c.ref(obo), ts(&at)
 		_ = json.Unmarshal(data, &e.Data)
+		if changed {
+			e.Data["excerpt"] = excerpt(body)
+		}
 		out = append(out, e)
 	}
 	return out, rows.Err()

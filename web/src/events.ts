@@ -3,7 +3,7 @@
 import type { Event } from "./lib";
 
 const verbs: Record<string, string> = {
-  created: "created", updated: "updated", claimed: "started working on", released: "released", closed: "closed", commented: "commented on",
+  created: "created", updated: "updated", claimed: "started working on", released: "released", closed: "closed", commented: "commented on", comment_edited: "edited a message on", comment_deleted: "deleted a message on",
   linked: "added a dependency to", unlinked: "removed a dependency from", trashed: "trashed", restored: "restored",
   approval_requested: "asked to delete", approval_approved: "approved deleting", approval_rejected: "rejected deleting",
   agent_added: "added an agent", agent_revoked: "revoked an agent", agent_permissions_changed: "changed an agent's permissions",
@@ -11,6 +11,7 @@ const verbs: Record<string, string> = {
   triaged: "triaged", triage_failed: "couldn't triage", repeat_ended: "ended the repeating series of", run_now: "ran",
   member_invited: "invited someone", member_changed: "changed a member", org_changed: "changed workspace settings", project_changed: "changed a project",
   todos_added: "added todos to", todo_updated: "changed a todo on", todo_removed: "removed a todo from",
+  file_added: "attached a file to", file_removed: "deleted a file from",
   reverted: "reverted a change to",
   note_created: "wrote a note", note_updated: "updated a note", note_trashed: "trashed a note", note_restored: "restored a note",
 };
@@ -86,6 +87,7 @@ export function eventDetail(e: Event, names?: Names): string {
     case "triaged": return ((d.changed as string[] | undefined) ?? []).join(", ");
     case "triage_failed": return String(d.error ?? "");
     case "linked": case "unlinked": return `waits on ${d.blocker}`;
+    case "file_added": case "file_removed": return String(d.file ?? "");
     case "run_now": return String(d.agent ?? "");
     case "todos_added": return ((d.todos as string[] | undefined) ?? []).join(" · ");
     case "todo_updated": return `${d.text ?? ""}${typeof d.result === "string" && d.result ? ` → ${d.result}` : ""}`;

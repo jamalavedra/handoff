@@ -31,7 +31,7 @@ const captureBurst = 6 // comments since the last capture that run it at once
 func enqueueCapture(ctx context.Context, tx pgx.Tx, org, task, member string) (bool, error) {
 	var burst bool
 	if err := tx.QueryRow(ctx, `SELECT count(*) >= $2 FROM comments c JOIN tasks t ON t.org_id = c.org_id AND t.id = c.task_id
-		WHERE c.task_id = $1 AND c.created_at > coalesce(t.captured_at, '-infinity'::timestamptz)`, task, captureBurst).Scan(&burst); err != nil {
+		WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce(t.captured_at, '-infinity'::timestamptz)`, task, captureBurst).Scan(&burst); err != nil {
 		return false, err
 	}
 	delay := captureDelay
@@ -151,7 +151,7 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 		// next trigger picks up where this run stopped.
 		rows, err := c.tx.Query(ctx, `SELECT c.author_id::text, c.author_id::text = $2, m.name, c.body, c.created_at FROM comments c
 			JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
-			WHERE c.task_id = $1 AND c.created_at > coalesce($3, '-infinity'::timestamptz)
+			WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce($3, '-infinity'::timestamptz)
 			ORDER BY c.created_at ASC LIMIT 40`, j.Task, st.AgentID, capturedAt)
 		if err != nil {
 			return err

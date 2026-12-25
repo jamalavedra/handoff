@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Bot, ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ago, api, cn, type Event, type Note } from "../lib";
 import { Card, Empty, ErrorText } from "../components/app";
+import { Attachments } from "../components/attachments";
 import { DocEditor } from "../components/editor";
-import { undoable } from "../components/feedback";
+import { copyForAgent, undoable } from "../components/feedback";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -183,6 +184,7 @@ export function NotePage() {
             <div role="menu">
               <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { setActivityOpen(true); setMenu(false); }}><History className="size-4" />Activity <span className="ml-auto text-xs text-muted-foreground/70 tabular-nums">{q.data.events.length}</span></button>
               <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { copy(); setMenu(false); }}><Link2 className="size-4" />Copy link</button>
+              <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { copyForAgent({ kind: "note", id: n.id, title: n.title }); setMenu(false); }}><Bot className="size-4" />Copy for agent</button>
               {locked
                 ? <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { restore.mutate(); setMenu(false); }}><RotateCcw className="size-4" />Restore</button>
                 : <button role="menuitem" className={cn(item, "text-red-600")} onClick={() => { trash.mutate(); setMenu(false); }}><Trash2 className="size-4" />Move to trash</button>}
@@ -201,6 +203,7 @@ export function NotePage() {
       <div className="mb-10">
         <DocEditor key={n.id} id={n.id} body={n.body ?? ""} name={n.title} empty="Write the note…" disabled={locked} onSave={(body) => update.mutateAsync({ body })} />
       </div>
+      {!locked && <Attachments key={`files-${n.id}`} parent={{ note: n.id }} />}
 
       <Dialog open={activityOpen} onOpenChange={setActivityOpen}>
         <DialogContent className="max-h-[80dvh] overflow-y-auto rounded-2xl sm:max-w-lg">

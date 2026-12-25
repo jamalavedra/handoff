@@ -89,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("POST /api/tools/{name}", s.callTool)
 	org.HandleFunc("GET /api/live", s.liveStream)
 	org.HandleFunc("GET /api/image", s.blockImage)
+	org.HandleFunc("POST /api/uploads", s.upload)
+	org.HandleFunc("GET /api/files/{id}", s.file)
 	org.HandleFunc("GET /api/oauth/request/{id}", s.oauthRequest)
 	org.HandleFunc("POST /api/oauth/consent", s.consent)
 	org.HandleFunc("GET /api/agents/{id}/keys", s.listKeys)
@@ -307,7 +309,7 @@ func writeCoreErr(w http.ResponseWriter, err error) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	code := map[string]int{core.ErrNotFound: 404, core.ErrForbidden: 403, core.ErrInvalid: 400, core.ErrConflict: 409}[ce.Code]
+	code := map[string]int{core.ErrNotFound: 404, core.ErrForbidden: 403, core.ErrInvalid: 400, core.ErrConflict: 409, core.ErrTooLarge: 413}[ce.Code]
 	if code == 0 {
 		code = 400
 	}

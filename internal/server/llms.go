@@ -83,7 +83,9 @@ The person who approves the connection becomes the agent's owner. The agent appe
 
 ## REST
 
-Every MCP tool is also `+"`POST %[2]s/api/tools/<name>`"+` with a JSON body of the tool's parameters, `+"`Authorization: Bearer <token or key>`"+` and `+"`X-Handoff: 1`"+`. Errors come back as JSON with an HTTP status: 400 invalid input, 403 not allowed, 404 not found, 409 conflict (for example a task someone else has claimed).
+Every MCP tool is also `+"`POST %[2]s/api/tools/<name>`"+` with a JSON body of the tool's parameters, `+"`Authorization: Bearer <token or key>`"+` and `+"`X-Handoff: 1`"+`. Errors come back as JSON with an HTTP status: 400 invalid input, 403 not allowed, 404 not found, 409 conflict (for example a task someone else has claimed), 413 too large.
+
+Files: `+"`POST %[2]s/api/uploads?task=<id>&name=<file name>`"+` (or `+"`note=<id>`"+`) with the file as the body attaches it, up to 10 MB; download one from the url `+"`list_attachments`"+` gives.
 
 ## Concepts
 

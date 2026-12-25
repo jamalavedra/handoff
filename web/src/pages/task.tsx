@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { Archive, ArchiveRestore, Bot, Check, MessageCircleQuestion, History, Link2, Repeat as RepeatIcon, ShieldQuestion, CalendarDays, ChevronDown, ChevronLeft, Flag, Folder, Lock, MoreHorizontal, RotateCcw, Trash2, User, X } from "lucide-react";
 import { TaskLink } from "../components/tasklink";
+import { Attachments } from "../components/attachments";
 import { TaskText, Todos } from "../components/todos";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ago, api, cn, type Event, type Member, type MemberRef, type Project, type Task, statusLabel } from "../lib";
@@ -10,7 +11,7 @@ import { agentOnIt, dueLabel, isoDate, repeatLabel } from "../quickadd";
 import { Avatar, ErrorText, TaskCheck } from "../components/app";
 import { Button } from "@/components/ui/button";
 import { EventLine, useInvalidate } from "./tasks";
-import { completedText, markLocal, remember, saveTask, undoable, undoableClose } from "../components/feedback";
+import { completedText, copyForAgent, markLocal, remember, saveTask, undoable, undoableClose } from "../components/feedback";
 import { changedText, inversePatch } from "../undo";
 import { toast } from "sonner";
 import { ChatPreview, names, taskQuery } from "../components/task-chat";
@@ -272,6 +273,7 @@ function TaskView({ id }: { id: string }) {
             <>
               <MenuItem icon={History} onClick={() => { setActivityOpen(true); done(); }}>Activity <span className="ml-auto text-xs text-muted-foreground/70 tabular-nums">{activity.length}</span></MenuItem>
               <MenuItem icon={Link2} onClick={() => { copyTaskLink(t.id); done(); }}>Copy link</MenuItem>
+              <MenuItem icon={Bot} onClick={() => { copyForAgent({ kind: "task", id: t.id, title: t.title }); done(); }}>Copy for agent</MenuItem>
               {!locked && (
                 <>
                   <div role="separator" className="my-1 h-px bg-border" />
@@ -354,6 +356,7 @@ function TaskView({ id }: { id: string }) {
         <div className="mb-1"><TaskText key={t.id} id={t.id} body={t.body ?? ""} disabled={locked} onSave={(body) => update.mutateAsync({ id: t.id, body, body_mode: "replace", confirm: true })} /></div>
         <Todos key={`todos-${t.id}`} task={t.id} todos={t.todos ?? []} disabled={locked} />
       </div>
+      {!locked && <Attachments key={`files-${t.id}`} parent={{ task: t.id }} />}
 
       {/* Dependencies are usually set by agents over the API; people see them and can drop them. */}
       {(t.blocked_by.length > 0 || t.blocks.length > 0) && (

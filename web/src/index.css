@@ -322,4 +322,5 @@ details[open]::details-content { block-size: auto; }
 .md th { font-weight: 600; }
 .ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--accent); opacity: 0.6; }
 .ProseMirror p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; pointer-events: none; color: var(--muted-foreground); opacity: 0.7; }
+.upload-placeholder { margin: 0 0.25em; border-radius: 0.5em; background: var(--muted); padding: 0.1em 0.5em; color: var(--muted-foreground); font-size: 0.88em; }
 .ProseMirror-selectednode img { outline: 2px solid var(--ring); }
