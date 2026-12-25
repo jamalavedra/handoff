@@ -1,6 +1,13 @@
 import Foundation
 
 // Port of web/src/quickadd.ts — same quick-add grammar on every platform.
+// Dates travel as Gregorian YYYY-MM-DD, whatever calendar the phone shows.
+var gregorian: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.firstWeekday = Calendar.current.firstWeekday
+    return c
+}
+
 struct QuickRef: Identifiable, Hashable {
     var id: String
     var name: String
@@ -22,8 +29,8 @@ let repeatLabel: [String: String] = [
 
 func scheduleLabel(_ repeatKind: String, due: String?) -> String {
     guard let due, let d = isoDay(due), repeatKind != "daily", repeatKind != "weekdays" else { return repeatLabel[repeatKind] ?? repeatKind }
-    let comps = Calendar.current.dateComponents([.day, .month, .weekday], from: d)
-    let weekday = d.formatted(.dateTime.weekday(.wide))
+    let comps = gregorian.dateComponents([.day, .month, .weekday], from: d)
+    let weekday = WEEKDAYS[(comps.weekday ?? 1) - 1].capitalized
     switch repeatKind {
     case "weekly": return "Every \(weekday)"
     case "biweekly": return "Every other \(weekday)"
@@ -43,25 +50,21 @@ private let MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "s
 private let MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 private let LEAD = "(?:(?:on|by|due)\\s+)?"
 
-func isoDate(_ d: Date) -> String {
-    DateFormatter.cached.dateFormat = "yyyy-MM-dd"
-    return DateFormatter.cached.string(from: d)
-}
-private func addDays(_ d: Date, _ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: n, to: d)! }
-private func dayOf(_ d: Date, _ c: Calendar.Component) -> Int { Calendar.current.component(c, from: d) }
-private func dayStart(_ d: Date) -> Date { Calendar.current.startOfDay(for: d) }
+func addDays(_ d: Date, _ n: Int) -> Date { gregorian.date(byAdding: .day, value: n, to: d)! }
+private func dayOf(_ d: Date, _ c: Calendar.Component) -> Int { gregorian.component(c, from: d) }
+private func dayStart(_ d: Date) -> Date { gregorian.startOfDay(for: d) }
 private func monthDay(_ month: String, _ day: Int, _ today: Date) -> Date? {
     guard let m = MONTHS.firstIndex(of: String(month.prefix(3)).lowercased()), (1...31).contains(day) else { return nil }
     for y in dayOf(today, .year)...(dayOf(today, .year) + 8) {
         var c = DateComponents()
         c.year = y; c.month = m + 1; c.day = day
-        if let at = Calendar.current.date(from: c), dayOf(at, .month) == m + 1, at >= today { return at }
+        if let at = gregorian.date(from: c), dayOf(at, .month) == m + 1, at >= today { return at }
     }
     return nil
 }
 private func mkDay(_ y: Int, _ m: Int, _ d: Int) -> Date? {
     var c = DateComponents(); c.year = y; c.month = m; c.day = d
-    guard let at = Calendar.current.date(from: c), dayOf(at, .month) == m else { return nil }
+    guard let at = gregorian.date(from: c), dayOf(at, .month) == m else { return nil }
     return at
 }
 
@@ -218,6 +221,21 @@ func parseQuickAdd(_ text: String, members: [QuickRef], projects: [QuickRef], no
     return out
 }
 
+// dueText is a due day as people say it (web/src/quickadd.ts dueLabel).
+func dueText(_ due: String, now: Date = Date()) -> String {
+    guard let d = isoDay(due) else { return due }
+    let n = daysUntil(d, now)
+    if n == 0 { return "Today" }
+    if n == 1 { return "Tomorrow" }
+    if n == -1 { return "Yesterday" }
+    if n > 1 && n < 7 { return DateFormatter.weekday.string(from: d) }
+    let sameYear = gregorian.isDate(d, equalTo: now, toGranularity: .year)
+    return DateFormatter.monthDay.string(from: d) + (sameYear || n < 0 ? "" : ", \(gregorian.component(.year, from: d))")
+}
+func daysUntil(_ d: Date, _ now: Date = Date()) -> Int {
+    gregorian.dateComponents([.day], from: gregorian.startOfDay(for: now), to: d).day ?? 0
+}
+
 // groupByDue: Overdue / Today / Upcoming / No date, dated sections sorted by due.
 struct DueSection: Identifiable {
     var key: String
@@ -234,8 +252,11 @@ func groupByDue(_ tasks: [Task], now: Date = Date()) -> [DueSection] {
         let i = t.due == nil ? 3 : (t.due! < today ? 0 : t.due! == today ? 1 : 2)
         buckets[i].tasks.append(t)
     }
-    for i in 0..<3 {
-        buckets[i].tasks.sort { ($0.due ?? "") < ($1.due ?? "") }
-    }
+    for i in 0..<3 { buckets[i].tasks = stable(buckets[i].tasks) { ($0.due ?? "") < ($1.due ?? "") } }
     return buckets.filter { !$0.tasks.isEmpty }.map { DueSection(key: $0.key, title: $0.title, tasks: $0.tasks) }
+}
+
+// stable sorts without reordering ties, which Swift's sort doesn't promise.
+func stable<T>(_ xs: [T], by less: (T, T) -> Bool) -> [T] {
+    xs.enumerated().sorted { less($0.element, $1.element) || (!less($1.element, $0.element) && $0.offset < $1.offset) }.map(\.element)
 }

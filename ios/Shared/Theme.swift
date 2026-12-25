@@ -19,6 +19,10 @@ extension Color {
     static let hAmberFg = themed(UIColor(red: 180 / 255, green: 83 / 255, blue: 9 / 255, alpha: 1), UIColor(red: 251 / 255, green: 191 / 255, blue: 36 / 255, alpha: 1))  // amber-700 / amber-400
 }
 
+extension Color {
+    static let hGreen = themed(UIColor(red: 21 / 255, green: 128 / 255, blue: 61 / 255, alpha: 1), UIColor(red: 74 / 255, green: 222 / 255, blue: 128 / 255, alpha: 1))
+}
+
 // StatusCircle (components/app.tsx).
 struct StatusCircle: View {
     var task: Task
@@ -56,22 +60,10 @@ struct StatusCircle: View {
 // DuePill (components/app.tsx) — labels per quickadd.ts dueLabel.
 struct DuePill: View {
     var task: Task
-    private var label: String? {
-        guard let due = task.due, let d = isoDay(due) else { return nil }
-        let n = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: d).day ?? 0
-        if n == 0 { return "Today" }
-        if n == 1 { return "Tomorrow" }
-        if n == -1 { return "Yesterday" }
-        if n < 0 { return DateFormatter.monthDay.string(from: d) }
-        if n < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) }
-        var f = DateFormatter.monthDay.string(from: d)
-        if !Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) { f += ", " + d.formatted(.dateTime.year()) }
-        return f
-    }
     var body: some View {
-        if let label {
+        if let due = task.due {
             let (bg, fg) = tone
-            Text(label).font(.system(size: 11, weight: .medium)).monospacedDigit()
+            Text(dueText(due)).font(.system(size: 11, weight: .medium)).monospacedDigit()
                 .foregroundStyle(fg).padding(.horizontal, 8).padding(.vertical, 2)
                 .background(bg, in: Capsule())
         }
@@ -79,7 +71,7 @@ struct DuePill: View {
     private var tone: (Color, Color) {
         if task.closed { return (Color.hAccent, Color.hMutedFg.opacity(0.7)) }
         guard let due = task.due, let d = isoDay(due) else { return (Color.hAccent, Color.hMutedFg) }
-        let n = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: d).day ?? 0
+        let n = daysUntil(d)
         if n < 0 { return (Color.hDestructive.opacity(0.12), Color.hDestructive) }
         if n == 0 { return (Color.hToday.opacity(0.10), Color.hToday) }
         if n < 7 { return (Color.hAccent, Color.hFg.opacity(0.8)) }
@@ -87,31 +79,15 @@ struct DuePill: View {
     }
 }
 
-func isoDay(_ s: String) -> Date? {
-    DateFormatter.cached.dateFormat = "yyyy-MM-dd"
-    return DateFormatter.cached.date(from: String(s.prefix(10)))
-}
-extension DateFormatter {
-    static let cached: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone.current
-        return f
-    }()
-    static let monthDay: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
-        return f
-    }()
-}
-
 // Avatar — size-6, violet for agents, initials for humans (components/app.tsx).
 struct Avatar: View {
     var member: MemberRef?
     var size: CGFloat = 24
     var body: some View {
-        if member?.kind == "agent" {
+        if let emoji = member?.emoji, !emoji.isEmpty {
+            Circle().fill(Color.hViolet.opacity(0.16)).frame(width: size, height: size)
+                .overlay(Text(emoji).font(.system(size: size * 0.55)))
+        } else if member?.kind == "agent" {
             Circle().fill(Color.hViolet.opacity(0.16)).frame(width: size, height: size)
                 .overlay(Image(systemName: "cpu").font(.system(size: size * 0.5)).foregroundStyle(Color.hViolet))
         } else {
