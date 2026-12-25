@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeFilters, arrange, choosable, defaultPrefs, emptyFilter, filterTasks, groupChoices, groupTasks, move, orderGroups, propText, readFilter, readPrefs, samePrefs, shownProps, sortTasks, startOfWeek, weekFirst } from "./tasklist.ts";
+import { activeFilters, arrange, choosable, defaultPrefs, dueQuery, emptyFilter, filterTasks, groupChoices, groupTasks, move, orderGroups, propText, readFilter, readPrefs, samePrefs, shownProps, sortTasks, startOfWeek, weekFirst, type DueFilter } from "./tasklist.ts";
 import type { MemberRef, Property, PropValue } from "./lib.ts";
 
 const now = new Date(2026, 9, 13); // Tuesday, Oct 13, 2026
@@ -51,13 +51,50 @@ test("filters", () => {
   assert.equal(ids(filterTasks(tasks, { ...emptyFilter, status: ["in_progress"] }, { now })), "c");
   assert.equal(ids(filterTasks(tasks, { ...emptyFilter, priority: [0, 1] }, { now })), "bd");
   assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["overdue", "none"] }, { now })), "bc");
-  assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["week"] }, { now })), "ad");
-  assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["today"], priority: [2] }, { now })), "");
+  assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["today"] }, { now })), "cd"); // overdue too
+  assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["next_week"] }, { now, weekStart: 1 })), "a");
+  assert.equal(ids(filterTasks(tasks, { ...emptyFilter, due: ["tomorrow"], priority: [2] }, { now })), "");
   // Done tasks (shown only when asked for) aren't hidden by a status pick.
   assert.equal(ids(filterTasks([t("x", { status: "done" })], { ...emptyFilter, status: ["open"] }, { now })), "x");
   assert.equal(ids(filterTasks(tasks, emptyFilter, { now }, "an")), "cd"); // mANgo, bANana
   assert.equal(ids(filterTasks(tasks, emptyFilter, { now }, "BAN  na")), "d");
   assert.equal(activeFilters({ status: ["open"], priority: [0, 1], due: [], props: { p1: ["Lead", ""] } }), 5);
+});
+
+test("due ranges are calendar days and weeks", () => {
+  // Which of the days around a date each filter takes, by how many days off they are.
+  const days = (at: Date, due: DueFilter, weekStart: number) => {
+    const all = Array.from({ length: 29 }, (_, i) => i - 14).map((n) => {
+      const d = new Date(at.getFullYear(), at.getMonth(), at.getDate() + n);
+      return { ...t(String(n)), due: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` };
+    });
+    const got = filterTasks(all, { ...emptyFilter, due: [due] }, { now: at, weekStart });
+    return [Number(got[0].id), Number(got.at(-1)!.id), got.length];
+  };
+  const sunday = new Date(2026, 9, 18), monday = new Date(2026, 9, 19), eve = new Date(2026, 11, 31, 23, 59); // a Thursday
+  assert.deepEqual(days(sunday, "today", 1), [-14, 0, 15]);
+  assert.deepEqual(days(sunday, "overdue", 1), [-14, -1, 14]);
+  assert.deepEqual(days(sunday, "tomorrow", 1), [1, 1, 1]);
+  assert.deepEqual(days(sunday, "this_week", 1), [-6, 0, 7]);
+  assert.deepEqual(days(sunday, "this_week", 0), [0, 6, 7]);
+  assert.deepEqual(days(sunday, "next_week", 1), [1, 7, 7]);
+  assert.deepEqual(days(monday, "this_week", 1), [0, 6, 7]);
+  assert.deepEqual(days(monday, "this_week", 0), [-1, 5, 7]);
+  assert.deepEqual(days(monday, "next_week", 0), [6, 12, 7]);
+  assert.deepEqual(days(eve, "tomorrow", 1), [1, 1, 1]);
+  assert.deepEqual(days(eve, "this_week", 1), [-3, 3, 7]);
+  assert.deepEqual(days(eve, "next_week", 1), [4, 10, 7]);
+});
+
+test("asks the server only for the days a due filter can show", () => {
+  const at = { now, weekStart: 1 };
+  assert.deepEqual(dueQuery([], at), {});
+  assert.deepEqual(dueQuery(["today"], at), { due_before: "2026-10-14" });
+  assert.deepEqual(dueQuery(["next_week"], at), { due_after: "2026-10-18", due_before: "2026-10-26" });
+  assert.deepEqual(dueQuery(["next_week", "tomorrow"], at), { due_after: "2026-10-13", due_before: "2026-10-26" });
+  assert.deepEqual(dueQuery(["overdue", "next_week"], at), { due_before: "2026-10-26" });
+  assert.deepEqual(dueQuery(["none"], at), { due: "none" });
+  assert.deepEqual(dueQuery(["none", "today"], at), {}); // dated and undated: only the browser can
 });
 
 test("filters by a project's own properties", () => {

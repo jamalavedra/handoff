@@ -382,13 +382,15 @@ type SearchTasksIn struct {
 	Label       string   `json:"label,omitempty"`
 	IncludeDone bool     `json:"include_done,omitempty"`
 	DueBefore   string   `json:"due_before,omitempty" jsonschema:"YYYY-MM-DD: only tasks due before this day, e.g. today's date for overdue tasks"`
-	Props       Props    `json:"props,omitempty" jsonschema:"filter by the project's own properties (needs project): {\"Stage\": \"Lead\"}; a list matches any of its values, null matches not set"`
-	Trashed     bool     `json:"trashed,omitempty" jsonschema:"list trashed tasks instead"`
-	Repeating   bool     `json:"repeating,omitempty" jsonschema:"only repeating tasks (the workspace's automations)"`
-	IncludeBody bool     `json:"include_body,omitempty" jsonschema:"return each task's full body"`
-	Limit       int      `json:"limit,omitempty" jsonschema:"default 50, max 500"`
-	Offset      int      `json:"offset,omitempty"`
-	Sort        string   `json:"sort,omitempty" jsonschema:"empty sorts by priority then due date; recent puts the most recently closed or changed first"`
+	DueAfter    string   `json:"due_after,omitempty" jsonschema:"YYYY-MM-DD: only tasks due after this day"`
+	DueRange
+	Props       Props  `json:"props,omitempty" jsonschema:"filter by the project's own properties (needs project): {\"Stage\": \"Lead\"}; a list matches any of its values, null matches not set"`
+	Trashed     bool   `json:"trashed,omitempty" jsonschema:"list trashed tasks instead"`
+	Repeating   bool   `json:"repeating,omitempty" jsonschema:"only repeating tasks (the workspace's automations)"`
+	IncludeBody bool   `json:"include_body,omitempty" jsonschema:"return each task's full body"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"default 50, max 500"`
+	Offset      int    `json:"offset,omitempty"`
+	Sort        string `json:"sort,omitempty" jsonschema:"empty sorts by priority then due date; recent puts the most recently closed or changed first"`
 }
 
 func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksIn) (TasksOut, error) {
@@ -446,6 +448,25 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 				return errf(ErrInvalid, "due_before must be YYYY-MM-DD")
 			}
 			add(" AND t.due_at < $%d", before)
+		}
+		if in.DueAfter != "" {
+			after, err := time.Parse("2006-01-02", strings.TrimSpace(in.DueAfter))
+			if err != nil {
+				return errf(ErrInvalid, "due_after must be YYYY-MM-DD")
+			}
+			add(" AND t.due_at >= $%d", after.AddDate(0, 0, 1))
+		}
+		if in.Due == "none" {
+			where += " AND t.due_at IS NULL"
+		} else if in.Due != "" {
+			from, to, err := in.window(time.Now())
+			if err != nil {
+				return err
+			}
+			if !from.IsZero() {
+				add(" AND t.due_at >= $%d", from)
+			}
+			add(" AND t.due_at < $%d", to)
 		}
 		w, a, err := c.assigneeFilter(in.Assignee, len(args))
 		if err != nil {

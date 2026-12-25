@@ -8,7 +8,8 @@ import { useLive } from "./live";
 import "./index.css";
 import { api, cn, projectName, type Me, type Project } from "./lib";
 import { AuthorizePage, LoginPage, SignupPage } from "./pages/auth";
-import { ActivityPage, MyTasksPage, ProjectPage, ProjectsPage, TrashPage } from "./pages/tasks";
+import { ActivityPage, MyTasksPage, ProjectPage, ProjectsPage, SavedPage, TodayPage, TrashPage } from "./pages/tasks";
+import { MorePages, SidebarPages } from "./components/saved-pages";
 import { TaskPage } from "./pages/task";
 import { NotePage } from "./pages/notes";
 import { TeamPage } from "./pages/team";
@@ -52,7 +53,7 @@ function Shell() {
   return <Layout me={me.data} />;
 }
 
-function NavLink({ to, icon: Icon, children }: { to: string; icon: typeof Inbox; children: React.ReactNode }) {
+export function NavLink({ to, icon: Icon, children }: { to: string; icon: typeof Inbox; children: React.ReactNode }) {
   const tab = useOpenInTab(to);
   return (
     <Link to={to} {...tab} className="group flex min-h-8 items-center gap-2 rounded-[10px] px-2 py-1 text-[14px] font-medium text-foreground/70 transition-colors hover:bg-sidebar-accent/60 data-[status=active]:bg-sidebar-accent data-[status=active]:text-foreground data-[status=active]:shadow-[0_1px_2px_rgba(0,0,0,0.06)]" activeOptions={{ exact: to === "/" || to === "/projects" }}>
@@ -173,6 +174,7 @@ function Layout({ me }: { me: Me }) {
           <SearchButton />
           <nav className="-mx-1 flex min-h-0 flex-col gap-1 overflow-y-auto px-1 pb-2">
             <NavLink to="/" icon={CheckSquare}>My tasks</NavLink>
+            <SidebarPages />
             <NavLink to="/team" icon={Users}>Team</NavLink>
             <NavLink to="/automations" icon={Zap}>Automations</NavLink>
             <ProjectsNav projects={projects} />
@@ -275,7 +277,7 @@ function MobileTopBar({ me, unread }: { me: Me; unread: number }) {
   );
 }
 
-const moreRoutes = ["/more", "/team", "/automations", "/trash", "/settings"];
+const moreRoutes = ["/more", "/today", "/pages", "/team", "/automations", "/trash", "/settings"];
 
 const tabClass = (active: boolean) => cn("relative flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium text-foreground/50", active && "bg-accent text-foreground");
 
@@ -315,7 +317,7 @@ function MobileTabBar({ pending, unread }: { pending: number; unread: number }) 
   );
 }
 
-function MoreRow({ to, icon: Icon, children, onNavigate }: { to: string; icon: typeof Inbox; children: React.ReactNode; onNavigate?: () => void }) {
+export function MoreRow({ to, icon: Icon, children, onNavigate }: { to: string; icon: typeof Inbox; children: React.ReactNode; onNavigate?: () => void }) {
   return (
     <Link to={to} onClick={onNavigate} className="flex min-h-12 items-center gap-3 border-b border-border px-4 text-[15px] last:border-0 active:bg-muted">
       <Icon className="size-5 text-muted-foreground" />
@@ -361,6 +363,7 @@ function MoreContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
       <div className="mb-6 overflow-hidden rounded-xl border border-border bg-card">
+        <MorePages onNavigate={onNavigate} />
         <MoreRow to="/team" icon={Users} onNavigate={onNavigate}>Team</MoreRow>
         <MoreRow to="/automations" icon={Zap} onNavigate={onNavigate}>Automations</MoreRow>
         <MoreRow to="/trash" icon={Trash2} onNavigate={onNavigate}>Trash</MoreRow>
@@ -410,6 +413,8 @@ const r = <P extends string>(path: P, component: () => React.ReactNode) => creat
 const router = createRouter({
   routeTree: root.addChildren([
     r("/", MyTasksPage),
+    r("/today", TodayPage),
+    r("/pages/$id", SavedPage),
     // Ready is an agent concept (list_ready); old links land on My tasks.
     r("/ready", () => <Navigate to="/" replace />),
     r("/team", TeamPage),

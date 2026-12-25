@@ -548,6 +548,7 @@ type aSearchIn struct {
 	IncludeDone bool     `json:"include_done,omitempty"`
 	Overdue     bool     `json:"overdue,omitempty" jsonschema:"only open tasks whose due date has passed"`
 	DueBefore   string   `json:"due_before,omitempty" jsonschema:"YYYY-MM-DD: only tasks due before this day"`
+	DueAfter    string   `json:"due_after,omitempty" jsonschema:"YYYY-MM-DD: only tasks due after this day"`
 	Sort        string   `json:"sort,omitempty" jsonschema:"empty sorts by priority then due date; recent puts the most recently changed first"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"default 20, max 50"`
 	Offset      int      `json:"offset,omitempty" jsonschema:"skip this many results, to page on when has_more is true"`
@@ -836,7 +837,7 @@ func (a *assistantRun) search(ctx context.Context, raw json.RawMessage) (any, *A
 	limit := clampLimit(in.Limit, 20, 50)
 	res, err := a.s.SearchTasks(ctx, a.agent, SearchTasksIn{
 		Query: in.Query, Project: in.Project, Status: in.Status, Assignee: a.person(in.Assignee), Label: in.Label,
-		IncludeDone: in.IncludeDone && !in.Overdue, DueBefore: before, Sort: in.Sort, Limit: limit + 1, Offset: in.Offset,
+		IncludeDone: in.IncludeDone && !in.Overdue, DueBefore: before, DueAfter: in.DueAfter, Sort: in.Sort, Limit: limit + 1, Offset: in.Offset,
 	})
 	more := err == nil && len(res.Tasks) > limit
 	if more {
@@ -847,6 +848,9 @@ func (a *assistantRun) search(ctx context.Context, raw json.RawMessage) (any, *A
 		what = append(what, "overdue")
 	} else if in.DueBefore != "" {
 		what = append(what, "due before "+clip(in.DueBefore, 10))
+	}
+	if in.DueAfter != "" {
+		what = append(what, "due after "+clip(in.DueAfter, 10))
 	}
 	for _, f := range []string{clip(in.Query, 40), in.Project, in.Label} {
 		if f != "" {

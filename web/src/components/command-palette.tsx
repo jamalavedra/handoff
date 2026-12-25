@@ -90,6 +90,7 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
   ];
   const pages: Item[] = [
     { id: "/", label: "My tasks", icon: CheckSquare, keys: "G T", run: to("/") },
+    { id: "/today", label: "Today", icon: Sun, run: to("/today") },
     { id: "/notifications", label: "Notifications", icon: Bell, keys: "G N", run: to("/notifications") },
     { id: "/team", label: "Team", icon: Users, run: to("/team") },
     { id: "/projects", label: "Projects", icon: FolderKanban, keys: "G P", run: to("/projects") },

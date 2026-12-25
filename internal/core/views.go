@@ -32,8 +32,9 @@ type ViewConfig struct {
 type ViewOut struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	ProjectID string     `json:"project_id"`
+	ProjectID string     `json:"project_id,omitempty" jsonschema:"empty for a page of your own tasks"`
 	Shared    bool       `json:"shared" jsonschema:"everyone in the project has it; otherwise it's only yours"`
+	Page      bool       `json:"page,omitempty" jsonschema:"it's a page in your sidebar, not one of the project's views"`
 	Config    ViewConfig `json:"config"`
 }
 
@@ -48,6 +49,7 @@ type ListViewsOut struct {
 type SaveViewIn struct {
 	ID      string      `json:"id,omitempty" jsonschema:"the view to change; omit to make a new one"`
 	Project string      `json:"project,omitempty" jsonschema:"for a new view: project id or name"`
+	Page    bool        `json:"page,omitempty" jsonschema:"for a new view: make it a page in your sidebar; without a project, it shows your own tasks"`
 	Name    *string     `json:"name,omitempty"`
 	Shared  *bool       `json:"shared,omitempty" jsonschema:"true saves it for everyone in the project"`
 	Config  *ViewConfig `json:"config,omitempty"`
@@ -68,7 +70,7 @@ const (
 
 var (
 	viewSorts = []string{"", "manual", "title", "status", "due", "created", "updated"}
-	dueRanges = []string{"overdue", "today", "week", "none"}
+	dueRanges = []string{"overdue", "today", "tomorrow", "this_week", "next_week", "none"}
 )
 
 func (v *ViewConfig) check() error {
@@ -103,13 +105,13 @@ func (v *ViewConfig) check() error {
 }
 
 // myViews are the views the caller has: a project they see, and shared or their own.
-const myViews = `SELECT v.id::text, v.name, v.project_id::text, v.owner_id IS NULL, v.layout, v.group_by, v.sort, v.filter, v.visible, v.columns, v.show_done
-	FROM views v WHERE v.project_id = ANY($1::uuid[]) AND (v.owner_id IS NULL OR v.owner_id = $2)`
+const myViews = `SELECT v.id::text, v.name, coalesce(v.project_id::text, ''), v.owner_id IS NULL, v.page, v.layout, v.group_by, v.sort, v.filter, v.visible, v.columns, v.show_done
+	FROM views v WHERE (v.project_id IS NULL OR v.project_id = ANY($1::uuid[])) AND (v.owner_id IS NULL OR v.owner_id = $2)`
 
 func scanView(row pgx.Row) (ViewOut, error) {
 	var v ViewOut
 	g := &v.Config
-	err := row.Scan(&v.ID, &v.Name, &v.ProjectID, &v.Shared, &g.Layout, &g.GroupBy, &g.Sort, &g.Filter, &g.Visible, &g.Columns, &g.ShowDone)
+	err := row.Scan(&v.ID, &v.Name, &v.ProjectID, &v.Shared, &v.Page, &g.Layout, &g.GroupBy, &g.Sort, &g.Filter, &g.Visible, &g.Columns, &g.ShowDone)
 	return v, err
 }
 
@@ -125,15 +127,15 @@ func (c *call) getView(id string) (ViewOut, error) {
 func (s *Service) ListViews(ctx context.Context, p *Principal, in ListViewsIn) (ListViewsOut, error) {
 	out := ListViewsOut{Views: []ViewOut{}}
 	err := s.run(ctx, p, func(c *call) error {
-		scope := c.visible
+		where, args := "", []any{c.visible, p.Member.ID}
 		if in.Project != "" {
 			pr, err := c.resolveProject(in.Project)
 			if err != nil {
 				return err
 			}
-			scope = []string{pr.ID}
+			where, args = " AND v.project_id = $3", append(args, pr.ID)
 		}
-		rows, err := c.tx.Query(c.ctx, myViews+` ORDER BY v.position, v.created_at`, scope, p.Member.ID)
+		rows, err := c.tx.Query(c.ctx, myViews+where+` ORDER BY v.position, v.created_at`, args...)
 		if err != nil {
 			return err
 		}
@@ -168,14 +170,20 @@ func (s *Service) SaveView(ctx context.Context, p *Principal, in SaveViewIn) (Vi
 				return errf(ErrInvalid, "everyone has this view; save yours as a new one instead")
 			}
 		} else {
-			if strings.TrimSpace(in.Project) == "" || in.Name == nil {
+			v.Page = in.Page
+			if in.Name == nil || (strings.TrimSpace(in.Project) == "" && !v.Page) {
 				return errf(ErrInvalid, "a new view needs a project and a name")
 			}
-			pr, err := c.resolveProject(in.Project)
-			if err != nil {
-				return err
+			if strings.TrimSpace(in.Project) != "" {
+				pr, err := c.resolveProject(in.Project)
+				if err != nil {
+					return err
+				}
+				v.ProjectID = pr.ID
 			}
-			v.ProjectID = pr.ID
+		}
+		if v.Page && in.Shared != nil && *in.Shared {
+			return errf(ErrInvalid, "a page is your own; save a view of the project to share it")
 		}
 		if in.Name != nil {
 			if v.Name, err = cleanName("a view's", *in.Name); err != nil {
@@ -195,16 +203,20 @@ func (s *Service) SaveView(ctx context.Context, p *Principal, in SaveViewIn) (Vi
 		}
 		g := v.Config
 		if v.ID == "" {
+			var project *string
+			if v.ProjectID != "" {
+				project = &v.ProjectID
+			}
 			var n int
-			if err := c.tx.QueryRow(c.ctx, `SELECT count(*) FROM views WHERE project_id = $1 AND owner_id IS NOT DISTINCT FROM $2`, v.ProjectID, owner).Scan(&n); err != nil {
+			if err := c.tx.QueryRow(c.ctx, `SELECT count(*) FROM views WHERE project_id IS NOT DISTINCT FROM $1 AND owner_id IS NOT DISTINCT FROM $2`, project, owner).Scan(&n); err != nil {
 				return err
 			}
 			if n >= maxViews {
-				return errf(ErrInvalid, "a project can have at most %d views", maxViews)
+				return errf(ErrInvalid, "you can have at most %d of these", maxViews)
 			}
-			err = c.tx.QueryRow(c.ctx, `INSERT INTO views (org_id, project_id, owner_id, name, layout, group_by, sort, filter, visible, columns, show_done, position)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id::text`,
-				p.Org.ID, v.ProjectID, owner, v.Name, g.Layout, g.GroupBy, g.Sort, g.Filter, g.Visible, nonNil(g.Columns), g.ShowDone, n).Scan(&v.ID)
+			err = c.tx.QueryRow(c.ctx, `INSERT INTO views (org_id, project_id, owner_id, name, layout, group_by, sort, filter, visible, columns, show_done, position, page)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id::text`,
+				p.Org.ID, project, owner, v.Name, g.Layout, g.GroupBy, g.Sort, g.Filter, g.Visible, nonNil(g.Columns), g.ShowDone, n, v.Page).Scan(&v.ID)
 		} else {
 			_, err = c.tx.Exec(c.ctx, `UPDATE views SET owner_id = $2, name = $3, layout = $4, group_by = $5, sort = $6, filter = $7, visible = $8, columns = $9, show_done = $10 WHERE id = $1`,
 				v.ID, owner, v.Name, g.Layout, g.GroupBy, g.Sort, g.Filter, g.Visible, nonNil(g.Columns), g.ShowDone)

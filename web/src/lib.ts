@@ -82,7 +82,8 @@ export type Property = { id: string; name: string; type: "select" | "multi_selec
 export type PropValue = string | number | string[] | MemberRef;
 
 // A saved way to show a project's tasks: shared with everyone in it, or the reader's own.
-export type SavedView = { id: string; name: string; project_id: string; shared: boolean; config: unknown };
+// A page is a view in the reader's sidebar; without a project, it shows their own tasks.
+export type SavedView = { id: string; name: string; project_id?: string; shared: boolean; page?: boolean; config: unknown };
 
 // A note is a markdown document inside a project: the team's context for it, which the agent reads too.
 export type Note = {

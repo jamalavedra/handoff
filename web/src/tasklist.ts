@@ -12,7 +12,8 @@ const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), 
 export type Layout = "list" | "board" | "table";
 // manual is the list's own order: priority, then due date, as the server and agents rank work.
 export type Sort = "manual" | "title" | "status" | "due" | "created" | "updated";
-export type DueFilter = "overdue" | "today" | "week" | "none";
+// today includes what's overdue; weeks are calendar weeks, starting on the reader's first day.
+export type DueFilter = "overdue" | "today" | "tomorrow" | "this_week" | "next_week" | "none";
 // props are the picked values by property id: an option, a member id, or "" for not set.
 export type Filter = { status: ("open" | "in_progress")[]; priority: number[]; due: DueFilter[]; props: Record<string, string[]> };
 export type Rows = "compact" | "comfortable";
@@ -35,7 +36,7 @@ export type ListPrefs = {
 
 export const layoutLabel: Record<Layout, string> = { list: "List", board: "Board", table: "Table" };
 export const sortLabel: Record<Sort, string> = { manual: "Manual", title: "Title", status: "Status", due: "Due date", created: "Date added", updated: "Last edited" };
-export const dueFilterLabel: Record<DueFilter, string> = { overdue: "Overdue", today: "Today", week: "Next 7 days", none: "No date" };
+export const dueFilterLabel: Record<DueFilter, string> = { today: "Today and overdue", tomorrow: "Tomorrow", this_week: "This week", next_week: "Next week", overdue: "Overdue", none: "No date" };
 export const statusFilterLabel: Record<Filter["status"][number], string> = { open: "Todo", in_progress: "In progress" };
 export const rowsLabel: Record<Rows, string> = { compact: "Compact", comfortable: "Comfortable" };
 export const builtinLabel: Record<Builtin, string> = { status: "Status", due: "Due date", assignee: "Assignee", priority: "Priority", todos: "Todo progress", repeat: "Repeat", note: "Agent status" };
@@ -103,15 +104,33 @@ type Filterable = { title: string; status: string; priority: number; due?: strin
 // What a list is read with: the project's own properties, the people in the workspace, and today.
 export type Ctx = { properties?: Property[]; people?: MemberRef[]; now?: Date; weekStart?: number };
 
+// dueDays is the days a due filter covers: from the first (none when it has no start) up to, but not
+// including, the last.
+function dueDays(d: Exclude<DueFilter, "none">, now: Date, weekStart: number): { from?: string; to: string } {
+  const day = (n: number) => isoDate(addDays(now, n));
+  const week = startOfWeek(now, weekStart);
+  const days = (n: number) => ({ from: isoDate(addDays(week, n)), to: isoDate(addDays(week, n + 7)) });
+  return { overdue: { to: day(0) }, today: { to: day(1) }, tomorrow: { from: day(1), to: day(2) }, this_week: days(0), next_week: days(7) }[d];
+}
+
+// dueQuery is what search_tasks can narrow a due filter down to, so a list doesn't load tasks it won't
+// show: the days from the first pick to the last. filterTasks leaves out what's between them.
+export function dueQuery(due: DueFilter[], { now = new Date(), weekStart }: Ctx = {}): { due?: "none"; due_after?: string; due_before?: string } {
+  if (!due.length) return {};
+  if (due.every((d) => d === "none")) return { due: "none" };
+  if (due.includes("none")) return {};
+  const all = due.map((d) => dueDays(d as Exclude<DueFilter, "none">, now, weekStart ?? weekFirst()));
+  const from = all.every((x) => x.from) ? all.map((x) => x.from!).sort()[0] : undefined;
+  return { ...(from ? { due_after: isoDate(addDays(localDate(from), -1)) } : {}), due_before: all.map((x) => x.to).sort().at(-1) };
+}
+
 // filterTasks keeps the tasks matching every group that has a pick; within a group, any pick matches.
 // Closed tasks pass the status filter (they're shown only when asked for, as done). query matches
 // words of the title, in any order.
-export function filterTasks<T extends Filterable>(tasks: T[], f: Filter, { now = new Date(), properties = [] }: Ctx = {}, query = ""): T[] {
-  const today = isoDate(now);
-  const week = isoDate(addDays(now, 7));
+export function filterTasks<T extends Filterable>(tasks: T[], f: Filter, { now = new Date(), properties = [], weekStart }: Ctx = {}, query = ""): T[] {
+  const ranges = f.due.map((d) => (d === "none" ? undefined : dueDays(d, now, weekStart ?? weekFirst())));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const dueIs = (d: DueFilter, due?: string) =>
-    d === "none" ? !due : !!due && (d === "overdue" ? due < today : d === "today" ? due === today : due >= today && due <= week);
+  const dueIn = (r: { from?: string; to: string } | undefined, due?: string) => (!r ? !due : !!due && due < r.to && (!r.from || due >= r.from));
   // A pick for a property that's gone filters nothing.
   const props = properties.filter((p) => f.props[p.id]?.length);
   const propIs = (p: Property, v?: PropValue) => {
@@ -121,7 +140,7 @@ export function filterTasks<T extends Filterable>(tasks: T[], f: Filter, { now =
   return tasks.filter((t) =>
     (!f.status.length || t.status === "done" || t.status === "cancelled" || f.status.includes(t.status as "open")) &&
     (!f.priority.length || f.priority.includes(t.priority)) &&
-    (!f.due.length || f.due.some((d) => dueIs(d, t.due))) &&
+    (!f.due.length || ranges.some((r) => dueIn(r, t.due))) &&
     props.every((p) => propIs(p, t.props?.[p.name])) &&
     (!words.length || words.every((w) => t.title.toLowerCase().includes(w))),
   );

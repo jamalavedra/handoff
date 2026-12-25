@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { api, type SavedView } from "../lib";
@@ -12,10 +12,14 @@ const write = (key: string, v: unknown) => {
   } catch { /* private mode: this page only */ }
 };
 
-// useRows is how roomy rows are: a choice for this screen, not part of a view.
+let rows: Rows = read("handoff-rows") === "compact" ? "compact" : "comfortable";
+const rowsChanged = new Set<() => void>();
+const onRows = (f: () => void) => { rowsChanged.add(f); return () => { rowsChanged.delete(f); }; };
+
+// useRows is how roomy rows are: a choice for this screen, not part of a view. The toolbar sets it and
+// the list reads it, so they share one value.
 export function useRows(): [Rows, (r: Rows) => void] {
-  const [rows, set] = useState<Rows>(() => (read("handoff-rows") === "compact" ? "compact" : "comfortable"));
-  return [rows, (r) => { set(r); write("handoff-rows", r); }];
+  return [useSyncExternalStore(onRows, () => rows), (r) => { rows = r; write("handoff-rows", r); rowsChanged.forEach((f) => f()); }];
 }
 
 export const useViews = () => useQuery({ queryKey: ["views"], queryFn: () => api.tool<{ views: SavedView[] }>("list_views") });

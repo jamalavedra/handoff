@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowUpDown, Calendar, CalendarCheck, Circle, Clock, Columns3, Eye, Flag, Grip, Group, Link2, List, ListFilter, ListPlus, Pencil, Plus, Rows3, Search, SlidersHorizontal, SquarePlus, Table2, Tag, ToggleRight, Type, UserRound, X } from "lucide-react";
+import { ArrowUpDown, Calendar, CalendarCheck, Circle, Clock, Columns3, Eye, Flag, Grip, Group, Link2, List, ListFilter, ListPlus, PanelLeft, Pencil, Plus, Rows3, Search, SlidersHorizontal, SquarePlus, Table2, Tag, ToggleRight, Type, UserRound, X } from "lucide-react";
 import { cn, type MemberRef, type Property } from "../lib";
 import { activeFilters, builtinLabel, choosable, dateUnits, defaultPrefs, dueFilterLabel, emptyFilter, groupChoices, layoutLabel, noValue, rowsLabel, shownProps, sortLabel, statusFilterLabel, type Builtin, type DateUnit, type DueFilter, type Filter, type Layout, type ListPrefs, type Rows, type Sort } from "../tasklist";
 import { useRows, type ListView } from "../hooks/use-list-view";
@@ -109,7 +109,7 @@ function GroupItems({ prefs, onChange, properties }: { prefs: ListPrefs; onChang
 
 // TaskToolbar is the top right of a task list: search, Sort, Filter, View settings, Copy link and
 // New. A project's list passes its properties, and onEdit and onEditProperties to change the project.
-export function TaskToolbar({ view, layouts, query, onQuery, properties = [], people, onEdit, onEditProperties }: {
+export function TaskToolbar({ view, layouts, query, onQuery, properties = [], people, onEdit, onEditProperties, onSavePage }: {
   view: ListView;
   layouts: Layout[];
   query: string;
@@ -118,6 +118,7 @@ export function TaskToolbar({ view, layouts, query, onQuery, properties = [], pe
   people: MemberRef[];
   onEdit?: () => void;
   onEditProperties?: () => void;
+  onSavePage?: () => void;
 }) {
   const { prefs, change: onChange, link } = view;
   const [rows, setRows] = useRows();
@@ -213,6 +214,7 @@ export function TaskToolbar({ view, layouts, query, onQuery, properties = [], pe
           <DropdownMenuLabel>List settings</DropdownMenuLabel>
           {onEdit && <DropdownMenuItem onSelect={onEdit}><Pencil />Edit list</DropdownMenuItem>}
           {onEditProperties && <DropdownMenuItem onSelect={onEditProperties}><ListPlus />Edit properties</DropdownMenuItem>}
+          {onSavePage && <DropdownMenuItem onSelect={onSavePage}><PanelLeft />Save as page</DropdownMenuItem>}
           <DropdownMenuItem onSelect={copyLink}><Link2 />Copy link</DropdownMenuItem>
           {tabs && <DropdownMenuItem onSelect={() => tabs.openInTab(link)}><SquarePlus />Open in new tab</DropdownMenuItem>}
         </DropdownMenuContent>
