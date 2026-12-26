@@ -1221,30 +1221,31 @@ func (a *assistantRun) askPerson(ctx context.Context, args string) string {
 
 // handBack gives the task to the person the agent works for, waiting on their input, and tells them.
 func (s *Service) handBack(ctx context.Context, agent *Principal, task string, person *Member) error {
-	return s.run(ctx, agent, func(c *call) error {
-		if err := c.p.require(ActUpdate); err != nil {
-			return err
-		}
-		// Through getTask, so it only reaches tasks the agent may see and change for this person.
-		r, err := c.getTask(task, false, true)
-		if IsCode(err, ErrNotFound) {
-			return nil // gone meanwhile: nothing to wait for
-		}
-		if err != nil {
-			return err
-		}
-		if r.Status == "done" || r.Status == "cancelled" {
-			return nil
-		}
-		title := r.Title
-		if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET assignee_id = $2, waiting_on = $2, updated_at = now() WHERE id = $1`, task, person.ID); err != nil {
-			return err
-		}
-		if err := c.event(task, "updated", map[string]any{"assignee": person.Name, "waiting_on": person.Name}); err != nil {
-			return err
-		}
-		return c.notify(person, "assigned", task, title)
-	})
+	return s.run(ctx, agent, func(c *call) error { return c.handBack(task, person) })
+}
+
+func (c *call) handBack(task string, person *Member) error {
+	if err := c.p.require(ActUpdate); err != nil {
+		return err
+	}
+	// Through getTask, so it only reaches tasks the agent may see and change for this person.
+	r, err := c.getTask(task, false, true)
+	if IsCode(err, ErrNotFound) {
+		return nil // gone meanwhile: nothing to wait for
+	}
+	if err != nil {
+		return err
+	}
+	if r.Status == "done" || r.Status == "cancelled" {
+		return nil
+	}
+	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET assignee_id = $2, waiting_on = $2, updated_at = now() WHERE id = $1`, task, person.ID); err != nil {
+		return err
+	}
+	if err := c.event(task, "updated", map[string]any{"assignee": person.Name, "waiting_on": person.Name}); err != nil {
+		return err
+	}
+	return c.notify(person, "assigned", task, r.Title)
 }
 
 // asksPerson says whether a reply ends by asking the person something: then the agent is waiting on them.

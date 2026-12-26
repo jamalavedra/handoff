@@ -76,6 +76,9 @@ func bridgeCall[In, Out any](s *Server, w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	out, err := fn(p, in)
+	if r.Context().Err() != nil {
+		return // the bridge hung up: it calls again when it's back
+	}
 	if err != nil {
 		writeCoreErr(w, err)
 		return

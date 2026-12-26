@@ -612,7 +612,6 @@ const cutOffNote = "I was cut off before I finished: the computer went to sleep,
 func (s *Service) BridgeFinish(ctx context.Context, p *Principal, id string, in BridgeResult) error {
 	ctx = context.WithoutCancel(ctx)
 	var task, project string
-	var back *Member // who it asked something, on a task that was its own
 	err := s.run(ctx, p, func(c *call) error {
 		var requester, state, stopper string
 		var expired bool
@@ -661,15 +660,14 @@ func (s *Service) BridgeFinish(ctx context.Context, p *Principal, id string, in 
 		}
 		end := in.Outcome
 		var assignee string
-		var closed bool
-		if err := c.tx.QueryRow(c.ctx, `SELECT project_id::text, coalesce(assignee_id::text, ''), status IN ('done', 'cancelled') FROM tasks WHERE id = $1`, task).
-			Scan(&project, &assignee, &closed); err != nil {
+		var back *Member // who it asked something, on a task that was its own
+		if err := c.tx.QueryRow(c.ctx, `SELECT project_id::text, coalesce(assignee_id::text, '') FROM tasks WHERE id = $1`, task).Scan(&project, &assignee); err != nil {
 			return err
 		}
 		if end == "done" {
 			if asksPerson(body) {
 				end = "asked"
-				if assignee == p.Member.ID && !closed {
+				if assignee == p.Member.ID && p.Can(ActUpdate) {
 					back = c.members[requester]
 				}
 			} else {
@@ -689,15 +687,15 @@ func (s *Service) BridgeFinish(ctx context.Context, p *Principal, id string, in 
 				return err
 			}
 		}
-		return c.addComment(task, body, x)
+		if err := c.addComment(task, body, x); err != nil || back == nil {
+			return err
+		}
+		return c.handBack(task, back)
 	})
 	if err != nil {
 		return err
 	}
 	s.progressDone(ctx, &progress{org: p.Org.ID, task: task, project: project, turn: "bridge-" + id})
-	if back != nil {
-		return s.handBack(ctx, p, task, back)
-	}
 	return nil
 }
 
