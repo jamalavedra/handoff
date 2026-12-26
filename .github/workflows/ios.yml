@@ -20,7 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { phone: "^iPhone [0-9]+$", name: medium }
+          # Everything but the tours of every screen, so a new test always runs.
+          - { phone: "^iPhone [0-9]+$", name: tests, only: "-skip-testing:HandoffUITests/AppUITests/testEveryScreenInLight -skip-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
+          - { phone: "^iPhone [0-9]+$", name: medium, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight -only-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
           # The App Store also wants the largest phone's screenshots.
           - { phone: "^iPhone [0-9]+ Pro Max$", name: large, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight" }
     timeout-minutes: 45
@@ -52,7 +54,8 @@ jobs:
           ONLY: ${{ matrix.only }}
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult ${ONLY:+"$ONLY"} 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
+          read -ra only <<< "$ONLY"
+          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult "${only[@]}" 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
       - name: Collect screenshots
         if: ${{ !cancelled() }}
         run: |
