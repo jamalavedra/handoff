@@ -114,10 +114,10 @@ fun TaskScreen(id: String) {
             }
             if (!store.guest) Approvals(id)
             Spacer(Modifier.height(8.dp))
-            TextEditor("task:$id", t.body, "Add details…", !locked, breaks = true) { v, ok ->
-                store.update(t, obj("body" to v, "body_mode" to "replace", "confirm" to true), "Changed the text", ok = {
+            TextEditor("task:$id", t.body, "Add details…", !locked, breaks = true) { v, done ->
+                store.update(t, obj("body" to v, "body_mode" to "replace", "confirm" to true), "Changed the text", fail = { done(false) }, ok = {
                     q.edit { it.copy(task = it.task.copy(body = v)) }
-                    ok()
+                    done(true)
                 })
             }
             Todos(q, t, locked)

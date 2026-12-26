@@ -39,13 +39,18 @@ fun InlineText(value: String, label: String, onSave: (String) -> Unit, modifier:
     var had by remember { mutableStateOf(false) }
     val focuses = LocalFocusManager.current
     val requester = remember { FocusRequester() }
+    val save by rememberUpdatedState(onSave)
+    fun commit() {
+        had = false
+        val next = v.text.toString().replace(Regex("\\s+"), " ").trim()
+        if (next.isEmpty()) v.setTextAndPlaceCursorAtEnd(value) else if (next != value) save(next)
+    }
+    // Going back leaves the field without it hearing that it lost the focus.
+    DisposableEffect(v) { onDispose { if (had) commit() } }
     BasicTextField(
         v,
         modifier.semantics { contentDescription = label }.focusRequester(requester).onFocusChanged { f ->
-            if (had && !f.isFocused) {
-                val next = v.text.replace(Regex("\\s+"), " ").trim()
-                if (next.isEmpty()) v.setTextAndPlaceCursorAtEnd(value) else if (next != value) onSave(next)
-            }
+            if (had && !f.isFocused) commit()
             had = f.isFocused
         },
         enabled = enabled, textStyle = LocalTextStyle.current.merge(style), cursorBrush = SolidColor(hc.fg),
@@ -66,7 +71,7 @@ fun TitleEditor(title: String, enabled: Boolean, done: Boolean, onSave: (String)
  * device until the server has it, so leaving mid-edit or a failed save never loses it.
  */
 @Composable
-fun TextEditor(key: String, text: String, placeholder: String, enabled: Boolean, breaks: Boolean, onSave: (text: String, ok: () -> Unit) -> Unit) {
+fun TextEditor(key: String, text: String, placeholder: String, enabled: Boolean, breaks: Boolean, onSave: (text: String, done: (Boolean) -> Unit) -> Unit) {
     val local = LocalStore.current.local
     val draftKey = "draft:${LocalStore.current.me?.id}:$key" // unsaved text stays its writer's
     var draft by remember(key) { mutableStateOf(local.getString(draftKey, null)) }
@@ -118,7 +123,7 @@ fun TextEditor(key: String, text: String, placeholder: String, enabled: Boolean,
                 val typed = v.text.toString().trim()
                 if (typed == text.trim()) drop() else {
                     saving = typed
-                    onSave(typed) { saving = null; if (draft == null || draft?.trim() == typed) drop() }
+                    onSave(typed) { ok -> saving = null; if (ok && (draft == null || draft?.trim() == typed)) drop() }
                 }
             })
         }

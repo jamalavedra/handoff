@@ -59,6 +59,27 @@ class BehaviourTest : AppTest() {
         see("Bring the blue cloth")
     }
 
+    @Test fun keepsWhatWasTypedWhenLeavingOrOffline() {
+        val t = make("Rough title", "assignee" to "me", "body" to "Old text")
+        start("maya")
+        openTask(t.id)
+        type("Title", "Finished title")
+        tap("Back")
+        waitFor("the title on the server") { task(t.id).task.title == "Finished title" }
+        openTask(t.id)
+        tap("Old text")
+        online(false)
+        type("Add details…", "Text from the tunnel")
+        tap("Save")
+        see("Your last edit here didn't save")
+        online(true)
+        waitFor("the server again", 30) { server.me().member != null }
+        tap("Restore")
+        tap("Save")
+        waitFor("the text on the server", 30) { task(t.id).task.body == "Text from the tunnel" }
+        gone("Your last edit here didn't save")
+    }
+
     @Test fun setsProperties() {
         val project = server.tool("list_projects").list<Project>("projects").first { it.name == "Spring launch" }
         val t = make("Print the menu", "assignee" to "me", "project" to project.id)

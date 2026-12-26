@@ -165,8 +165,8 @@ fun NoteScreen(id: String) {
                 store.act { tool("update_note", "id" to id, "title" to v) }
             }, Modifier.fillMaxWidth(), focus = n.title == "Untitled" && n.body.isEmpty() && !locked)
             Small("${n.created_by?.name ?: "Someone"} · updated ${ago(n.updated_at)}${n.updated_by?.takeIf { it.id != n.created_by?.id }?.let { " by ${it.name}" }.orEmpty()}", Modifier.padding(vertical = 8.dp))
-            TextEditor("note:$id", n.body, "Write the note…", !locked, breaks = false) { v, ok ->
-                store.act(ok = { q.edit { it.copy(note = it.note.copy(body = v)) }; ok() }) { tool("update_note", "id" to id, "body" to v) }
+            TextEditor("note:$id", n.body, "Write the note…", !locked, breaks = false) { v, done ->
+                store.act(fail = { done(false) }, ok = { q.edit { it.copy(note = it.note.copy(body = v)) }; done(true) }) { tool("update_note", "id" to id, "body" to v) }
             }
             Spacer(Modifier.height(24.dp))
             Attachments("note", id, locked)
