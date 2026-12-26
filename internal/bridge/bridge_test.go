@@ -74,7 +74,6 @@ func newWorld(t *testing.T) *world {
 		t.Skip("the bridge doesn't run here")
 	}
 	d := testutil.DB(t)
-	t.Cleanup(func() { endListener(t, d.Pool.Config().ConnConfig.Database) })
 	ts := httptest.NewUnstartedServer(nil)
 	base, _ := url.Parse("http://" + ts.Listener.Addr().String())
 	cfg := &srvconfig.Config{BaseURL: base, Dev: true, Secret: []byte("test"), SingleOrg: "acme"}
@@ -84,7 +83,9 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.Config.Handler = server.New(cfg, svc, &mail.Mailer{}, fstest.MapFS{"index.html": {Data: []byte("app")}}, "test").Handler()
+	srv := server.New(cfg, svc, &mail.Mailer{}, fstest.MapFS{"index.html": {Data: []byte("app")}}, "test")
+	t.Cleanup(srv.Stop)
+	ts.Config.Handler = srv.Handler()
 	ts.Start()
 	t.Cleanup(ts.Close)
 
@@ -106,19 +107,6 @@ func newWorld(t *testing.T) *world {
 	}
 	w.b = newBridge(store{filepath.Join(home, "handoff")})
 	return w
-}
-
-// endListener drops the server's LISTEN connection, which closing the test database would wait for.
-func endListener(t *testing.T, name string) {
-	c, err := pgx.Connect(context.Background(), os.Getenv("HANDOFF_TEST_DATABASE_URL"))
-	if err != nil {
-		t.Error(err)
-		return
-	}
-	defer c.Close(context.Background())
-	if _, err := c.Exec(context.Background(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND query LIKE 'LISTEN%'`, name); err != nil {
-		t.Error(err)
-	}
 }
 
 // browser approves (or not) the page the bridge opens, once its code matches the terminal's.
@@ -221,7 +209,21 @@ func (w *world) until(what string, ok func() bool) {
 			return
 		}
 	}
-	w.t.Fatalf("never happened: %s", what)
+	w.t.Fatalf("never happened: %s\n%s", what, w.chats())
+}
+
+// chats is every task's chat, to see what happened instead.
+func (w *world) chats() string {
+	var b strings.Builder
+	ts, _ := w.svc.SearchTasks(context.Background(), w.owner, core.SearchTasksIn{})
+	for _, x := range ts.Tasks {
+		d, _ := w.svc.GetTask(context.Background(), w.owner, core.TaskIDIn{ID: x.ID})
+		fmt.Fprintf(&b, "%s, run %+v\n", x.Title, d.Run)
+		for _, c := range d.Comments {
+			fmt.Fprintf(&b, "  %s: %s\n", c.Author.Name, c.Body)
+		}
+	}
+	return b.String()
 }
 
 // hears waits for a message starting with text to be the task's newest.
@@ -235,6 +237,11 @@ func (w *world) hears(task, text string) core.TaskDetailOut {
 		}
 		return len(d.Comments) > 0 && strings.HasPrefix(d.Comments[len(d.Comments)-1].Body, text)
 	})
+	// Read again: the first look may have seen the task from just before that message.
+	d, err := w.svc.GetTask(context.Background(), w.owner, core.TaskIDIn{ID: task})
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	return d
 }
 
@@ -399,7 +406,8 @@ func TestComputerRefusesWhoItDoesntTrust(t *testing.T) {
 	w.until("the computer refuses", func() bool {
 		if err := w.svc.DB.InOrg(ctx, w.owner.Org.ID, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `WITH b AS (UPDATE agent_bridges SET allowed = '{eve@acme.test}' WHERE tool = 'claude' RETURNING org_id, agent_id)
-				INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, kind) SELECT org_id, agent_id, $1, $2, 'message' FROM b ON CONFLICT DO NOTHING`, task, eve.Member.ID)
+				INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, kind, comment_ids) SELECT org_id, agent_id, $1, $2, 'message',
+					(SELECT array_agg(id) FROM comments WHERE author_id = $2) FROM b ON CONFLICT DO NOTHING`, task, eve.Member.ID)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -416,14 +424,18 @@ func TestComputerRefusesWhoItDoesntTrust(t *testing.T) {
 	if w.starts() != 1 {
 		t.Fatal("it started for Eve")
 	}
-	// Allowed on the computer, she can.
+	// Allowed on the computer, she can, once its next call has put right what was changed above.
+	reported := func(agents int) {
+		w.until("the workspace knows who may start it", func() bool {
+			ms, err := w.svc.ListMembers(ctx, w.owner, struct{}{})
+			return err == nil && strings.Count(jsonOf(ms), "eve@acme.test\"]") == agents
+		})
+	}
+	reported(0)
 	if err := w.b.command(ctx, io.Discard, "allow", []string{"eve@acme.test"}); err != nil {
 		t.Fatal(err)
 	}
-	w.until("Eve may start it", func() bool {
-		ms, err := w.svc.ListMembers(ctx, w.owner, struct{}{})
-		return err == nil && strings.Contains(fmt.Sprint(jsonOf(ms)), `"allowed":["eve@acme.test"]`)
-	})
+	reported(2) // both tools
 	w.tell(eve, task, "@"+w.named("claude")+" BLUE")
 	w.hears(task, "Painted it blue.")
 }

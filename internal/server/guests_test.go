@@ -2,12 +2,10 @@ package server_test
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -174,7 +172,6 @@ func TestGuestFiles(t *testing.T) {
 
 func TestGuestLiveStreamAndRevoke(t *testing.T) {
 	g := guestSetup(t)
-	g.endListener()
 	req, _ := http.NewRequest("GET", g.acme+"/api/live", nil)
 	resp, err := g.client.Do(req)
 	if err != nil || resp.StatusCode != 200 {
@@ -282,23 +279,4 @@ func (g *guestFixture) sql(q string, args ...any) {
 	if err != nil {
 		g.t.Error(err)
 	}
-}
-
-// endListener drops the server's LISTEN connection when the test ends: it's held for the server's
-// life, and closing the test database waits for it.
-func (g *fixture) endListener() {
-	g.t.Cleanup(func() {
-		ctx := context.Background()
-		var db string
-		_ = g.svc.DB.Pool.QueryRow(ctx, `SELECT current_database()`).Scan(&db)
-		c, err := pgx.Connect(ctx, os.Getenv("HANDOFF_TEST_DATABASE_URL"))
-		if err != nil {
-			g.t.Error(err)
-			return
-		}
-		defer c.Close(ctx)
-		if _, err := c.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND query LIKE 'LISTEN%'`, db); err != nil {
-			g.t.Error(err)
-		}
-	})
 }

@@ -123,7 +123,7 @@ func (h *hub) publish(m liveMsg) {
 }
 
 func (s *Server) startListening() {
-	s.liveOnce.Do(func() { go s.listen(context.Background()) })
+	s.liveOnce.Do(func() { go s.listen(s.stopping) })
 }
 
 // listen relays Postgres notifications to the hub, reconnecting forever.

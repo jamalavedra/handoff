@@ -98,7 +98,7 @@ func serve() error {
 	go svc.RunBridges(ctx)
 	srv := server.New(cfg, svc, &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}, static, version)
 	hs := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	hs.RegisterOnShutdown(svc.StopWaiting)
+	hs.RegisterOnShutdown(srv.Stop)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

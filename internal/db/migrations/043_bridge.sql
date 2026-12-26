@@ -25,8 +25,8 @@ CREATE TABLE bridge_runs (
     id             uuid NOT NULL DEFAULT gen_random_uuid(),
     agent_id       uuid NOT NULL,
     task_id        text NOT NULL,
-    requester_id   uuid NOT NULL,
-    comment_id     uuid REFERENCES comments(id) ON DELETE SET NULL,  -- the message that asked
+    requester_id   uuid NOT NULL,  -- who asked last
+    comment_ids    uuid[] NOT NULL DEFAULT '{}',  -- the messages that asked: more may join before it starts
     kind           text NOT NULL CHECK (kind IN ('assigned', 'message', 'run_now')),
     state          text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'asked', 'failed', 'limit', 'stopped', 'cut_off', 'dropped', 'refused')),
     stop_requested bool NOT NULL DEFAULT false,

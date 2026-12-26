@@ -50,6 +50,7 @@ func setup(t *testing.T) *fixture {
 	srv := server.New(cfg, svc, &mail.Mailer{}, fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "test")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(srv.Stop) // or the listener keeps the test database open
 	u, _ := url.Parse(ts.URL)
 	jar, _ := cookiejar.New(nil)
 	return &fixture{t: t, svc: svc, client: &http.Client{Transport: hostRewriter{u}, Jar: jar,

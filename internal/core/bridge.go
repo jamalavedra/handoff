@@ -148,8 +148,9 @@ func (c *call) askBridge(to *Member, a bridgeAsk) (string, error) {
 		why = "I don't start on a schedule. Press Run now, or mention me here, when you want this done."
 	}
 	if why == "" {
-		_, err := c.tx.Exec(c.ctx, `INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, comment_id, kind) VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT DO NOTHING`, c.p.Org.ID, to.ID, a.task, c.p.Member.ID, a.comment, a.kind)
+		_, err := c.tx.Exec(c.ctx, `INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, comment_ids, kind) VALUES ($1, $2, $3, $4, array_remove(ARRAY[$5::uuid], NULL), $6)
+			ON CONFLICT (org_id, agent_id, task_id) WHERE state = 'queued' DO UPDATE SET requester_id = EXCLUDED.requester_id,
+				comment_ids = bridge_runs.comment_ids || EXCLUDED.comment_ids`, c.p.Org.ID, to.ID, a.task, c.p.Member.ID, a.comment, a.kind)
 		return "queued", err
 	}
 	// A person who asks for this agent always gets an answer. Anyone else is told once per task, so two
@@ -162,8 +163,8 @@ func (c *call) askBridge(to *Member, a bridgeAsk) (string, error) {
 	if told && (!a.explicit || c.p.Member.IsAgent() || c.p.IsGuest()) {
 		return "refused", nil
 	}
-	if _, err := c.tx.Exec(c.ctx, `INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, comment_id, kind, state, ended_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'refused', now())`, c.p.Org.ID, to.ID, a.task, c.p.Member.ID, a.comment, a.kind); err != nil {
+	if _, err := c.tx.Exec(c.ctx, `INSERT INTO bridge_runs (org_id, agent_id, task_id, requester_id, kind, state, ended_at)
+		VALUES ($1, $2, $3, $4, $5, 'refused', now())`, c.p.Org.ID, to.ID, a.task, c.p.Member.ID, a.kind); err != nil {
 		return "", err
 	}
 	// Once this is committed, so its answer comes after what it answers.
@@ -488,9 +489,9 @@ func (s *Service) BridgeStart(ctx context.Context, p *Principal, id string) (Bri
 	var limit int
 	err := s.run(ctx, p, func(c *call) error {
 		var task, requester, state string
-		var comment *string
-		err := c.tx.QueryRow(c.ctx, `SELECT task_id, requester_id::text, comment_id::text, kind, state FROM bridge_runs
-			WHERE id::text = $1 AND agent_id = $2 FOR UPDATE`, id, p.Member.ID).Scan(&task, &requester, &comment, &out.Kind, &state)
+		var comments []string
+		err := c.tx.QueryRow(c.ctx, `SELECT task_id, requester_id::text, comment_ids::text[], kind, state FROM bridge_runs
+			WHERE id::text = $1 AND agent_id = $2 FOR UPDATE`, id, p.Member.ID).Scan(&task, &requester, &comments, &out.Kind, &state)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errf(ErrNotFound, "no run %q", id)
 		}
@@ -514,14 +515,28 @@ func (s *Service) BridgeStart(ctx context.Context, p *Principal, id string) (Bri
 		if r == nil || (out.Kind != "message" && (r.AssigneeID != p.Member.ID || r.Status == "done" || r.Status == "cancelled")) {
 			stands = false
 		}
-		if comment != nil {
-			err := c.tx.QueryRow(c.ctx, `SELECT body FROM comments WHERE id::text = $1 AND deleted_at IS NULL`, *comment).Scan(&out.Message)
-			if errors.Is(err, pgx.ErrNoRows) {
-				stands = false
-			} else if err != nil {
-				return err
-			}
+		// Every message that asked, if it's still there and its author may still ask.
+		rows, err := c.tx.Query(c.ctx, `SELECT author_id::text, body FROM comments WHERE id::text = ANY($1) AND deleted_at IS NULL ORDER BY created_at`, comments)
+		if err != nil {
+			return err
 		}
+		var author, body string
+		var said []string
+		if _, err := pgx.ForEachRow(rows, []any{&author, &body}, func() error {
+			if m := c.members[author]; mayStart(m, p.Member, allowed) {
+				if author != requester {
+					body = m.Name + ": " + body
+				}
+				said = append(said, body)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if out.Kind == "message" && len(said) == 0 {
+			stands = false
+		}
+		out.Message = strings.Join(said, "\n\n")
 		if !stands {
 			out.Skip = true
 			_, err := c.tx.Exec(c.ctx, `UPDATE bridge_runs SET state = 'dropped', ended_at = now() WHERE id::text = $1`, id)

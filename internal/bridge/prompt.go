@@ -38,6 +38,9 @@ func prompt(a *Agent, w core.BridgeWork, fence string) string {
 		fmt.Fprintf(&b, "%s wrote to you in the chat:\n\n%s\n", w.From.Name, w.Message)
 	} else {
 		fmt.Fprintf(&b, "%s gave you this task. Do it now, and say in your final message how it went.\n", w.From.Name)
+		if w.Message != "" {
+			b.WriteString("They added in the chat:\n\n" + w.Message + "\n")
+		}
 	}
 	fmt.Fprintf(&b, "\n%s\n# Task: %s\n", fence, w.Task.Title)
 	if t := strings.TrimSpace(w.Task.Body); t != "" {

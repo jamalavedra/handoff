@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Paperclip, Search, SmilePlus, Sparkles } from "lucide-react";
 import { sources } from "../checklist";
+import type { RunNow } from "../computer";
 import { Blocks } from "../blocks";
 import { toast } from "sonner";
 import type { Here, Viewed } from "../presence";
@@ -29,7 +30,7 @@ import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, Selecti
 // A task's chat is its conversation with the team and its agents. It lives in the assistant panel
 // ("This task"), beside the task it's about; the task itself shows a preview that opens it.
 
-export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[] };
+export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[]; run?: RunNow };
 
 export const names = (h: Here[]) => (h.length <= 2 ? h.map((x) => x.member.name).join(" and ") : `${h[0].member.name} and ${h.length - 1} others`);
 

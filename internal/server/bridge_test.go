@@ -135,7 +135,6 @@ func TestBridgePairing(t *testing.T) {
 // Work reaches a waiting agent, and a waiting computer, within a second of being given.
 func TestWaitingHearsWithinASecond(t *testing.T) {
 	f := setup(t)
-	f.endListener()
 	acme := f.signup("acme")
 	_, agent := f.do("POST", acme+"/api/tools/create_agent", map[string]any{"name": "Bot"}, nil)
 	_, key := f.do("POST", acme+"/api/agents/"+agent["id"].(string)+"/keys", nil, nil)

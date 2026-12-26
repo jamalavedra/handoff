@@ -39,6 +39,8 @@ type Server struct {
 
 	live     *hub
 	liveOnce sync.Once
+	stopping context.Context // ends the listener, whose connection would keep the database from closing
+	stop     context.CancelFunc
 }
 
 func New(cfg *config.Config, svc *core.Service, m *mail.Mailer, static fs.FS, version string) *Server {
@@ -46,8 +48,15 @@ func New(cfg *config.Config, svc *core.Service, m *mail.Mailer, static fs.FS, ve
 	srv := &Server{Cfg: cfg, Svc: svc, Auth: &auth.Store{DB: svc.DB}, Mail: m, Static: static, Version: version,
 		tools: all, byName: tools.ByName(all), limiter: newLimiter(10, time.Minute),
 		live: &hub{subs: map[string]map[chan liveMsg]struct{}{}}}
+	srv.stopping, srv.stop = context.WithCancel(context.Background())
 	svc.OnWait = srv.startListening
 	return srv
+}
+
+// Stop ends what outlives a request, for a server that is shutting down: the listener and waiting calls.
+func (s *Server) Stop() {
+	s.stop()
+	s.Svc.StopWaiting()
 }
 
 type ctxKey int

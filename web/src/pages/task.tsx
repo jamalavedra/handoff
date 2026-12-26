@@ -9,6 +9,7 @@ import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RelatedTasks } from "../components/related";
 import { Presence } from "../components/presence";
+import { RunBar } from "../components/run-bar";
 import { ShareDialog, SharedWith } from "../components/share";
 import { useWatch } from "../hooks/use-watch";
 import { ago, api, cn, type Event, type Member, type MemberRef, type Project, type Task, statusLabel } from "../lib";
@@ -332,7 +333,8 @@ function TaskView({ id }: { id: string }) {
 
       <TaskProperties task={t} properties={projects.data?.projects.find((p) => p.id === t.project_id)?.properties} disabled={locked} onChange={(props) => update.mutate({ props })} />
 
-      {t.claimed_by && !closed && (
+      {q.data.run && <RunBar task={id} run={q.data.run} />}
+      {t.claimed_by && !closed && !q.data.run && (
         <div className={cn("mb-5 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm", t.claimed_by.kind === "agent" ? "bg-violet-50 text-violet-900" : "bg-amber-50 text-amber-900")}>
           <span className="relative flex size-2"><span className={cn("absolute inline-flex size-full animate-ping rounded-full opacity-60", t.claimed_by.kind === "agent" ? "bg-violet-400" : "bg-amber-400")} /><span className={cn("relative inline-flex size-2 rounded-full", t.claimed_by.kind === "agent" ? "bg-violet-500" : "bg-amber-500")} /></span>
           <span className="min-w-0 flex-1"><b className="font-medium">{t.claimed_by.name}</b> is working on this{t.claim_expires_at && <span className="opacity-60"> · until {new Date(t.claim_expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}</span>

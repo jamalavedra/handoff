@@ -88,7 +88,7 @@ type store struct{ dir string }
 
 func defaultStore() (store, error) {
 	d, err := os.UserConfigDir()
-	return store{filepath.Join(d, "handoff")}, err
+	return store{filepath.Join(d, "handoff-bridge")}, err
 }
 
 func (s store) path(name string) string { return filepath.Join(s.dir, name) }

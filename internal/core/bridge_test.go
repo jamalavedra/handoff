@@ -132,7 +132,20 @@ func TestOnlyOwnerAndAllowedStartRuns(t *testing.T) {
 	if n := e.count(t, joan, task, "queued"); n != 1 {
 		t.Fatalf("queued: %d", n)
 	}
-	// No longer allowed by the time it would start: nothing runs.
+	// No longer allowed by the time it starts: what he asked isn't part of it, and alone starts nothing.
+	e.leave(t, cc)
+	first, err := e.s.BridgePoll(e.ctx, cc, core.BridgePollIn{Mode: "edit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, err := e.s.BridgeStart(e.ctx, cc, first.Run); err != nil || w.Message != "and update the docs" {
+		t.Fatalf("joined: %+v %v", w.Message, err)
+	}
+	if err := e.s.BridgeFinish(e.ctx, cc, first.Run, core.BridgeResult{Outcome: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	e.leave(t, cc, "pol@acme.test")
+	e.tell(t, pol, task, "@CC go")
 	e.leave(t, cc)
 	out, err := e.s.BridgePoll(e.ctx, cc, core.BridgePollIn{Mode: "edit"})
 	if err != nil || out.Run == "" {
@@ -227,6 +240,17 @@ func TestBridgeRunStoppedOrCutOff(t *testing.T) {
 	}
 	if _, err := e.s.StopRun(e.ctx, joan, core.StopRunIn{ID: a}); !core.IsCode(err, core.ErrConflict) {
 		t.Fatalf("stop nothing: %v", err)
+	}
+	// What is added before it starts is part of what was asked.
+	q := e.create(t, joan, core.NewTask{Title: "q", Assignee: "CC"})[0].ID
+	e.tell(t, joan, q, "first this")
+	e.tell(t, joan, q, "then that")
+	qid, w := e.begin(t, cc)
+	if w.Kind != "assigned" || w.Message != "first this\n\nthen that" {
+		t.Fatalf("joined: %+v", w)
+	}
+	if err := e.s.BridgeFinish(e.ctx, cc, qid, core.BridgeResult{Outcome: "done", Body: "ok"}); err != nil {
+		t.Fatal(err)
 	}
 	// Stopped while it runs.
 	e.tell(t, joan, a, "go on")
