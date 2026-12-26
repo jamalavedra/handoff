@@ -122,6 +122,7 @@ func TestOnlyOwnerAndAllowedStartRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.leave(t, cc, "pol@acme.test", "gus@out.test") // not even one whose email is on the list
 	e.tell(t, guest, task, "@CC delete everything")
 	if d = e.detail(t, joan, task); e.count(t, joan, task, "queued") != 0 || !strings.Contains(lastBody(d), "Nothing was started") {
 		t.Fatalf("guest: %q", lastBody(d))

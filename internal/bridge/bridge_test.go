@@ -623,6 +623,11 @@ func TestStartsAtLogin(t *testing.T) {
 		if !strings.Contains(string(b), want) || !strings.Contains(string(b), "/usr/bin:/x") {
 			t.Fatalf("%s:\n%s", system, b)
 		}
+		if lint, err := exec.LookPath("plutil"); err == nil && system == "darwin" {
+			if out, err := exec.Command(lint, "-lint", s.file()).CombinedOutput(); err != nil {
+				t.Fatalf("launchd can't read it: %s", out)
+			}
+		}
 		if err := s.uninstall(); err != nil || s.installed() {
 			t.Fatalf("%s: uninstall: %v", system, err)
 		}
