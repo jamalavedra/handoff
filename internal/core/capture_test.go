@@ -41,13 +41,13 @@ func factList(t *testing.T, e *env, p *core.Principal) []core.MemoryFactOut {
 	return res.Facts
 }
 
-// jobRowsFor reports the latest capture job row; ran means a run finished (result written),
-// even if a later trigger already re-pended it.
+// jobRowsFor reports the task's capture job, preferring one that ran: a late reply may already have
+// queued the next one.
 func jobRowsFor(t *testing.T, e *env, p *core.Principal, task string) (state, lastErr string, ran bool) {
 	t.Helper()
 	err := e.s.DB.InOrg(e.ctx, p.Org.ID, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT state, last_error, result::text <> '{}' FROM agent_jobs
-			WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY created_at DESC LIMIT 1`, task).Scan(&state, &lastErr, &ran)
+			WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY result::text <> '{}' DESC, created_at DESC LIMIT 1`, task).Scan(&state, &lastErr, &ran)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestCaptureReadsOnce(t *testing.T) {
 		var res string
 		_ = e.s.DB.InOrg(e.ctx, admin.Org.ID, func(tx pgx.Tx) error {
 			return tx.QueryRow(e.ctx, `SELECT result ? 'skipped' OR (result->>'added')::int = 0, result::text FROM agent_jobs
-				WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY created_at DESC LIMIT 1`, task.ID).Scan(&skipped, &res)
+				WHERE kind = 'memory_capture' AND task_id = $1 ORDER BY result::text <> '{}' DESC, created_at DESC LIMIT 1`, task.ID).Scan(&skipped, &res)
 		})
 		if skipped {
 			break

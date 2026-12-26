@@ -19,8 +19,8 @@ export class ApiError extends Error {
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json", "X-Handoff": "1" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(body instanceof Blob ? {} : { "Content-Type": "application/json" }), "X-Handoff": "1" },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({}));
@@ -35,7 +35,8 @@ export const api = {
   tool: <T>(name: string, input: unknown = {}) => req<T>("POST", `/api/tools/${name}`, input),
 };
 
-export type MemberRef = { id: string; name: string; kind: "human" | "agent" };
+// guest: someone from outside the workspace, who sees only the tasks shared with them.
+export type MemberRef = { id: string; name: string; kind: "human" | "agent"; emoji?: string; guest?: boolean };
 
 export type Task = {
   id: string;
@@ -62,6 +63,8 @@ export type Task = {
   deleted_at?: string;
   blocked_by: string[];
   blocks: string[];
+  // linked as related, from either side (only from get_task)
+  related?: TaskRef[];
   ready: boolean;
   unseen?: boolean;
   // pending while the workspace's triage agent evaluates a new task.
@@ -70,10 +73,26 @@ export type Task = {
   // The start of the newest comment an agent left: its one-line status.
   agent_note?: string;
   repeat?: "daily" | "weekdays" | "weekly" | "biweekly" | "monthly" | "yearly";
+  // For a repeating task: when it starts on its due date (HH:MM, in timezone), and whether it waits to be turned on.
+  run_at?: string;
+  timezone?: string;
+  paused?: boolean;
+  external_id?: string;
   // Its steps, in order (only from get_task), and how far along they are (in lists too).
   todos?: Todo[];
   todo_progress?: TodoProgress;
+  // The project's own properties that are set, by name.
+  props?: Record<string, PropValue>;
 };
+
+// A property a project adds to its tasks, and what a task can hold for it (a person as who they are).
+export type Property = { id: string; name: string; type: "select" | "multi_select" | "person" | "date" | "text" | "number"; options?: string[] };
+export type PropValue = string | number | string[] | MemberRef;
+
+// A saved way to show a project's tasks: shared with everyone in it, or the reader's own.
+// A page is a view in the reader's sidebar; without a project, it shows their own tasks.
+export type SavedView = { id: string; name: string; project_id?: string; shared: boolean; page?: boolean; config: unknown };
+export type TaskRef = Pick<Task, "id" | "title" | "status">;
 
 // A note is a markdown document inside a project: the team's context for it, which the agent reads too.
 export type Note = {
@@ -91,7 +110,7 @@ export type Note = {
   url: string;
 };
 
-export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; members?: string[] };
+export type Project = { id: string; name: string; description?: string; emoji?: string; visibility: string; open_tasks: number; members?: string[]; properties?: Property[] };
 
 export type Permissions = { projects: string[]; actions: string[]; approval: string[] };
 
@@ -101,14 +120,22 @@ export type Member = {
   id: string;
   kind: "human" | "agent";
   name: string;
+  emoji?: string;
   email?: string;
   role: string;
   status: string;
   owner?: MemberRef;
   permissions?: Permissions;
+  // What an agent takes on, in plain words: new tasks that fit are handed to it.
+  takes_on?: string;
+  // Handoff runs it: the workspace's agent, or one with its own instructions.
+  hosted?: boolean;
   created_at: string;
   webhook?: Webhook;
 };
+
+// A persona is an agent with its own instructions, which Handoff runs itself.
+export type Persona = { agent: MemberRef; instructions: string; model?: string; updated_at: string };
 
 export type Event = {
   id: number;
@@ -127,15 +154,18 @@ export type Reaction = { emoji: string; count: number; mine?: boolean; by: strin
 // Lookup is one call the agent made to a connected service (web search, an internal tool…) for a message.
 export type Lookup = { source: string; tool: string; query?: string; failed?: boolean };
 // ReplyRef is the message a comment replies to: the quoted part, or its start.
-export type ReplyRef = { id: string; author?: MemberRef; excerpt: string; quoted?: boolean };
-export type Comment = { id: string; author: MemberRef; on_behalf_of?: MemberRef; body: string; created_at: string; reactions?: Reaction[]; lookups?: Lookup[]; activity?: ActivityStep[]; options?: string[]; blocks?: Block[]; reply_to?: ReplyRef };
+export type ReplyRef = { id: string; author?: MemberRef; excerpt: string; quoted?: boolean; deleted?: boolean };
+export type Comment = { id: string; author: MemberRef; on_behalf_of?: MemberRef; body: string; created_at: string; edited_at?: string; reactions?: Reaction[]; lookups?: Lookup[]; activity?: ActivityStep[]; options?: string[]; blocks?: Block[]; reply_to?: ReplyRef };
+
+// Attachment is a file on a task or note; its bytes are at /api/files/{id}.
+export type Attachment = { id: string; name: string; content_type: string; size: number; created_by?: MemberRef; created_at: string };
 
 export type Me = {
   apex?: boolean;
   base_host?: string;
   signup?: boolean;
   org?: { id?: string; name: string; slug: string; custom_domain?: string; allowed_email_domain?: string };
-  member: { id: string; name: string; email: string; role: string } | null;
+  member: { id: string; name: string; email: string; role: string; timezone?: string } | null;
   mcp_url?: string;
   base_url?: string;
   google?: boolean;

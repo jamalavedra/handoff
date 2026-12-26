@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Check, CheckCircle2, FileText, FolderKanban, Globe, Lightbulb, MessageSquare, Pencil, Plus, Search, Sparkles, Users } from "lucide-react";
-import { api, cn, type MemberRef } from "../lib";
+import { cn } from "../lib";
 import { line, summary, type ActivityStep } from "../activity";
 import { useAgentActivity } from "../agent-activity";
 import { TaskLink } from "./tasklink";
@@ -73,15 +72,14 @@ export function Rows({ steps, live, onNavigate }: { steps: ActivityStep[]; live?
 // The agent speaks as a person in the thread: a large dark avatar beside its message.
 export const agentAvatar = "mt-0.5 size-9 bg-foreground text-background [&_svg]:size-4.5";
 
-// LiveTrail shows the workspace's agent at work on a task, at the end of its chat, until it replies.
+// LiveTrail shows an agent at work on a task, at the end of its chat, until it replies.
 export function LiveTrail({ task }: { task: string }) {
   const live = useAgentActivity({ task });
-  const status = useQuery({ queryKey: ["assistant"], queryFn: () => api.tool<{ enabled: boolean; agent?: MemberRef }>("get_assistant"), refetchInterval: false });
   const ref = useRef<HTMLDivElement>(null);
   const n = live.steps.length;
   useEffect(() => { if (n) ref.current?.scrollIntoView({ block: "end" }); }, [n]);
   if (!live.working) return null;
-  const agent = status.data?.agent ?? { id: "agent", name: "Agent", kind: "agent" as const };
+  const agent = live.agent ?? { id: "agent", name: "Agent", kind: "agent" as const };
   return (
     <div ref={ref} className="mt-3 flex gap-2.5" role="status">
       <Avatar m={agent} className={cn(agentAvatar, "agent-working")} />

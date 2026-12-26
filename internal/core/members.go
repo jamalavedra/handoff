@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,21 +19,25 @@ type MemberOut struct {
 	ID          string       `json:"id"`
 	Kind        string       `json:"kind"`
 	Name        string       `json:"name"`
+	Emoji       string       `json:"emoji,omitempty"`
 	Email       string       `json:"email,omitempty"`
 	Role        string       `json:"role"`
 	Status      string       `json:"status"`
 	Owner       *MemberRef   `json:"owner,omitempty"`
 	Permissions *Permissions `json:"permissions,omitempty"`
+	TakesOn     string       `json:"takes_on,omitempty" jsonschema:"what this agent takes on, in plain words: new tasks that fit are handed to it"`
+	Hosted      bool         `json:"hosted,omitempty" jsonschema:"Handoff runs this agent itself: the workspace's agent, or one with its own instructions"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
 	CreatedAt   string       `json:"created_at"`
 }
 
 func (c *call) memberOut(m *Member) MemberOut {
-	o := MemberOut{ID: m.ID, Kind: m.Kind, Name: m.Name, Email: m.Email, Role: m.Role, Status: m.Status, CreatedAt: ts(&m.CreatedAt)}
+	o := MemberOut{ID: m.ID, Kind: m.Kind, Name: m.Name, Emoji: m.Emoji, Email: m.Email, Role: m.Role, Status: m.Status, CreatedAt: ts(&m.CreatedAt)}
 	if m.IsAgent() {
 		o.Owner = c.ref(m.OwnerID)
 		perms := m.Permissions
 		o.Permissions = &perms
+		o.TakesOn = m.TakesOn
 	}
 	return o
 }
@@ -46,7 +51,7 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 	err := s.run(ctx, p, func(c *call) error {
 		ms := make([]*Member, 0, len(c.members))
 		for _, m := range c.members {
-			if m.Status != "revoked" {
+			if m.Status != "revoked" && m.Role != roleGuest {
 				ms = append(ms, m)
 			}
 		}
@@ -56,10 +61,14 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 			}
 			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 		})
+		hosted, err := c.hosted()
+		if err != nil {
+			return err
+		}
 		for _, m := range ms {
 			o := c.memberOut(m)
+			o.Hosted = hosted[m.ID]
 			if m.IsAgent() && !p.Member.IsAgent() && (m.OwnerID == p.Member.ID || p.IsAdmin()) {
-				var err error
 				if o.Webhook, err = c.webhookOut(m.ID); err != nil {
 					return err
 				}
@@ -95,8 +104,9 @@ func (c *call) events(where string, args []any, limit int, asc bool) ([]EventOut
 func (c *call) eventsBy(where string, args []any, order string, limit int) ([]EventOut, error) {
 	args = append(args, limit)
 	rows, err := c.tx.Query(c.ctx, fmt.Sprintf(`SELECT e.id, e.xid::text::bigint, coalesce(e.task_id, ''), coalesce(t.title, ''), e.actor_id::text,
-		coalesce(e.on_behalf_of::text, ''), e.via, e.kind, e.data, e.created_at
+		coalesce(e.on_behalf_of::text, ''), e.via, e.kind, e.data, e.created_at, cm.id IS NOT NULL, coalesce(cm.body, '')
 		FROM events e LEFT JOIN tasks t ON t.org_id = e.org_id AND t.id = e.task_id
+		`+changedComment+`
 		WHERE %s ORDER BY %s LIMIT $%d`, where, order, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -108,11 +118,23 @@ func (c *call) eventsBy(where string, args []any, order string, limit int) ([]Ev
 		var actor, obo string
 		var data []byte
 		var at time.Time
-		if err := rows.Scan(&e.ID, &e.xid, &e.TaskID, &e.TaskTitle, &actor, &obo, &e.Via, &e.Kind, &data, &at); err != nil {
+		var changed bool
+		var body string
+		if err := rows.Scan(&e.ID, &e.xid, &e.TaskID, &e.TaskTitle, &actor, &obo, &e.Via, &e.Kind, &data, &at, &changed, &body); err != nil {
 			return nil, err
 		}
 		e.Actor, e.OnBehalfOf, e.At = c.ref(actor), c.ref(obo), ts(&at)
 		_ = json.Unmarshal(data, &e.Data)
+		// A task that moved keeps its history, but not what a project the reader can't see said about it.
+		if pr, ok := e.Data["props_project"].(string); ok {
+			if !c.canSeeProject(pr) {
+				delete(e.Data, "props")
+			}
+			delete(e.Data, "props_project")
+		}
+		if changed {
+			e.Data["excerpt"] = excerpt(body)
+		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -131,8 +153,8 @@ type ActivityOut struct {
 func (s *Service) Activity(ctx context.Context, p *Principal, in ActivityIn) (ActivityOut, error) {
 	var out ActivityOut
 	err := s.run(ctx, p, func(c *call) error {
-		// A note's events follow its project; other events their task's.
-		where := `(CASE WHEN e.data->>'note_id' IS NOT NULL THEN e.data->>'project_id' = ANY($1)
+		// A note's events and a project's follow the project; other events their task's.
+		where := `(CASE WHEN e.data->>'note_id' IS NOT NULL OR e.kind = 'project_changed' THEN e.data->>'project_id' = ANY($1)
 			ELSE e.task_id IS NULL OR t.project_id = ANY($1::uuid[]) END)`
 		args := []any{c.visible}
 		if in.Member != "" {
@@ -223,6 +245,7 @@ type UpdateAgentIn struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name,omitempty"`
 	Permissions *Permissions `json:"permissions,omitempty"`
+	TakesOn     *string      `json:"takes_on,omitempty" jsonschema:"what it takes on, in plain words, e.g. 'Bug reports and anything in Engineering' (at most 500 characters): triage hands it new tasks that fit; empty for none"`
 	Revoke      bool         `json:"revoke,omitempty"`
 }
 
@@ -259,6 +282,18 @@ func (s *Service) UpdateAgent(ctx context.Context, p *Principal, in UpdateAgentI
 				return err
 			}
 			if err := c.event("", "agent_permissions_changed", map[string]any{"agent_id": m.ID, "permissions": pp}); err != nil {
+				return err
+			}
+		}
+		if in.TakesOn != nil {
+			rule := oneLine(*in.TakesOn)
+			if utf8.RuneCountInString(rule) > maxTakesOn {
+				return errf(ErrInvalid, "what an agent takes on can be at most %d characters", maxTakesOn)
+			}
+			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET takes_on = $2 WHERE id = $1`, m.ID, rule); err != nil {
+				return err
+			}
+			if err := c.event("", "agent_takes_on_changed", map[string]any{"agent_id": m.ID, "name": m.Name, "takes_on": rule}); err != nil {
 				return err
 			}
 		}
@@ -440,7 +475,7 @@ func (s *Service) Invite(ctx context.Context, p *Principal, in InviteIn) (Member
 		m, err := scanMember(c.tx.QueryRow(c.ctx, `INSERT INTO members (org_id, kind, name, email, role, status)
 			VALUES ($1, 'human', $2, $3, $4, 'invited')
 			ON CONFLICT (org_id, lower(email)) WHERE kind = 'human' DO UPDATE SET
-				role = CASE WHEN members.status = 'revoked' THEN EXCLUDED.role ELSE members.role END,
+				role = CASE WHEN members.status = 'revoked' OR members.role = 'guest' THEN EXCLUDED.role ELSE members.role END,
 				status = CASE WHEN members.status = 'revoked' THEN 'invited' ELSE members.status END
 			RETURNING `+memberCols, p.Org.ID, name, email, role))
 		if err != nil {

@@ -24,7 +24,7 @@ type RevertChangeOut struct {
 }
 
 // revertFields are the update fields revert_change puts back, in the order it checks them.
-var revertFields = []string{"title", "status", "priority", "assignee_id", "due", "labels", "repeat", "project_id"}
+var revertFields = []string{"title", "status", "priority", "assignee_id", "due", "labels", "repeat", "run_at", "paused", "project_id"}
 
 // bodyHash fingerprints a text, so a revert can tell whether it changed since.
 func bodyHash(s string) string {
@@ -188,9 +188,21 @@ func (c *call) revertUpdate(r *taskRow, d map[string]any) ([]string, error) {
 			}
 		case "repeat":
 			in.Repeat = &s
+		case "run_at":
+			in.RunAt = &s
+		case "paused":
+			b, _ := from.(bool)
+			in.Paused = &b
 		case "project_id":
 			in.Project = s
 		}
+	}
+	props, err := c.revertProps(r, d)
+	if err != nil {
+		return nil, err
+	}
+	if props != nil {
+		in.Props, fields = props, append(fields, "props")
 	}
 	prev, ok, err := previousBody(r.Body, d)
 	if err != nil {

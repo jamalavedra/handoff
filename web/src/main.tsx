@@ -2,16 +2,19 @@ import { StrictMode, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createRootRoute, createRoute, createRouter, Link, Navigate, Outlet, redirect, RouterProvider, useRouterState } from "@tanstack/react-router";
-import { Bell, CheckSquare, ChevronDown, ChevronRight, Search, FolderKanban, Inbox, LogOut, Monitor, Moon, MoreHorizontal, Plus, Settings, Sun, Trash2, Users, Zap } from "lucide-react";
+import { Bell, CheckSquare, ChevronRight, Search, FolderKanban, Inbox, LogOut, Monitor, Moon, MoreHorizontal, Plus, Settings, Sun, Trash2, Users, Zap } from "lucide-react";
 import { setTheme, useTheme, type Theme } from "./theme";
 import { useLive } from "./live";
 import "./index.css";
-import { api, cn, projectName, type Me, type Project } from "./lib";
+import { api, cn, type Me } from "./lib";
 import { AuthorizePage, LoginPage, SignupPage } from "./pages/auth";
-import { ActivityPage, MyTasksPage, ProjectPage, ProjectsPage, TrashPage } from "./pages/tasks";
+import { ActivityPage, MyTasksPage, ProjectPage, ProjectsPage, SavedPage, TodayPage, TrashPage } from "./pages/tasks";
+import { MorePages, SidebarPages } from "./components/saved-pages";
 import { TaskPage } from "./pages/task";
 import { NotePage } from "./pages/notes";
+import { GuestApp } from "./pages/guest";
 import { TeamPage } from "./pages/team";
+import { fold } from "./inbox";
 import { NotificationsPage, useInbox } from "./pages/notifications";
 import { AgentsPage } from "./pages/agents";
 import { AutomationsPage } from "./pages/automations";
@@ -23,14 +26,14 @@ import { QuickAddProvider, useQuickAdd } from "./components/quickadd";
 import { PageHeader } from "./components/app";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Toaster } from "@/components/ui/sonner";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useNotificationToasts, useUndoKeys } from "./components/feedback";
 import { CommandPaletteProvider, useCommandPalette } from "./components/command-palette";
 import { ShortcutsDialog, useShortcuts } from "./components/shortcuts";
 import { AssistantFab, AssistantPanel, AssistantProvider, clearAssistant, useAssistantInset, useFab } from "./components/assistant";
 import { TabsProvider, TabStrip, useOpenInTab } from "./components/tabs";
-import { SelectionProvider, useTaskDrop } from "./hooks/use-selection";
-import { useBulkActions } from "./hooks/use-bulk";
+import { MoreSections, SidebarSections } from "./components/sidebar";
+import { SelectionProvider } from "./hooks/use-selection";
+import { useFirstTimezone } from "./hooks/use-timezone";
 
 const qc = new QueryClient({ defaultOptions: { queries: { refetchInterval: 30000, retry: false, staleTime: 2000 } } });
 
@@ -41,6 +44,7 @@ export function useMe() {
 function Shell() {
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const logout = useLogout();
   if (me.isLoading) return null;
   if (me.data?.apex) return <SignupPage me={me.data} />;
   if (path === "/login") return <Outlet />;
@@ -48,11 +52,12 @@ function Shell() {
     window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     return null;
   }
+  if (me.data.member.role === "guest") return <GuestApp me={me.data} onLogout={logout} />;
   if (path === "/authorize") return <Outlet />;
   return <Layout me={me.data} />;
 }
 
-function NavLink({ to, icon: Icon, children }: { to: string; icon: typeof Inbox; children: React.ReactNode }) {
+export function NavLink({ to, icon: Icon, children }: { to: string; icon: typeof Inbox; children: React.ReactNode }) {
   const tab = useOpenInTab(to);
   return (
     <Link to={to} {...tab} className="group flex min-h-8 items-center gap-2 rounded-[10px] px-2 py-1 text-[14px] font-medium text-foreground/70 transition-colors hover:bg-sidebar-accent/60 data-[status=active]:bg-sidebar-accent data-[status=active]:text-foreground data-[status=active]:shadow-[0_1px_2px_rgba(0,0,0,0.06)]" activeOptions={{ exact: to === "/" || to === "/projects" }}>
@@ -73,63 +78,10 @@ function SearchButton() {
   );
 }
 
-const projectsOpenKey = "handoff-sidebar-projects";
-
-function readProjectsOpen() {
-  try {
-    return localStorage.getItem(projectsOpenKey) !== "closed";
-  } catch {
-    return true;
-  }
-}
-
-// ProjectsNav is the sidebar's Projects entry: the label opens the Projects page, the chevron folds the list.
-function ProjectsNav({ projects }: { projects: Project[] }) {
-  const [open, setOpen] = useState(readProjectsOpen);
-  const toggle = (o: boolean) => {
-    setOpen(o);
-    try {
-      localStorage.setItem(projectsOpenKey, o ? "open" : "closed");
-    } catch {
-      // private mode: remember for this tab only
-    }
-  };
-  return (
-    <Collapsible open={open} onOpenChange={toggle}>
-      <div className="relative">
-        <NavLink to="/projects" icon={FolderKanban}><span className="flex-1">Projects</span></NavLink>
-        <CollapsibleTrigger
-          aria-label={open ? "Hide projects" : "Show projects"}
-          className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-foreground/40 transition-colors hover:bg-sidebar-accent hover:text-foreground"
-        >
-          <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
-        </CollapsibleTrigger>
-      </div>
-      <CollapsibleContent className="mt-0.5 ml-[1.125rem] flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
-        {projects.map((p) => <ProjectNavLink key={p.id} p={p} />)}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-// ProjectNavLink opens a project; dropping tasks on it moves them there.
-function ProjectNavLink({ p }: { p: Project }) {
-  const tab = useOpenInTab(`/projects/${p.id}`);
-  const bulk = useBulkActions();
-  const drop = useTaskDrop((ids) => bulk.move(ids, p.id, projectName(p)));
-  return (
-    <Link to="/projects/$id" params={{ id: p.id }} {...tab} {...drop.props} className={cn("flex min-h-7 items-center justify-between gap-2 rounded-[10px] px-2 py-1 text-[13px] text-foreground/70 transition-colors hover:bg-sidebar-accent/60 data-[status=active]:bg-sidebar-accent data-[status=active]:text-foreground data-[status=active]:shadow-[0_1px_2px_rgba(0,0,0,0.06)]", drop.over && "ring-2 ring-ring")}>
-      <span className="truncate">{projectName(p)}</span>
-      <span className="text-xs text-foreground/40 tabular-nums">{p.open_tasks}</span>
-    </Link>
-  );
-}
-
 function useLayoutData() {
-  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
   const approvals = useQuery({ queryKey: ["approvals"], queryFn: () => api.tool<{ approvals: unknown[] }>("list_approvals") });
   const inbox = useInbox();
-  return { projects: projects.data?.projects ?? [], pending: approvals.data?.approvals.length ?? 0, unread: inbox.data?.unread ?? 0 };
+  return { pending: approvals.data?.approvals.length ?? 0, unread: fold(inbox.data?.notifications ?? []).filter((n) => !n.read).length };
 }
 
 function useLogout() {
@@ -147,10 +99,11 @@ function Badge({ n }: { n: number }) {
 }
 
 function Layout({ me }: { me: Me }) {
+  useFirstTimezone(me);
   useLive(true);
   useNotificationToasts();
   useUndoKeys();
-  const { projects, pending, unread } = useLayoutData();
+  const { pending, unread } = useLayoutData();
   const logout = useLogout();
   const [help, setHelp] = useState(false);
   // On phones a task page is a pushed screen: its own back bar, no app bar or tabs.
@@ -173,9 +126,10 @@ function Layout({ me }: { me: Me }) {
           <SearchButton />
           <nav className="-mx-1 flex min-h-0 flex-col gap-1 overflow-y-auto px-1 pb-2">
             <NavLink to="/" icon={CheckSquare}>My tasks</NavLink>
+            <SidebarPages />
             <NavLink to="/team" icon={Users}>Team</NavLink>
             <NavLink to="/automations" icon={Zap}>Automations</NavLink>
-            <ProjectsNav projects={projects} />
+            <SidebarSections />
             <NavLink to="/trash" icon={Trash2}>Trash</NavLink>
             <NavLink to="/settings" icon={Settings}>
               <span className="flex-1">Settings</span>
@@ -202,7 +156,7 @@ function Layout({ me }: { me: Me }) {
             <div className="flex min-w-0 flex-1 flex-col">
               {!onTask && <MobileTopBar me={me} unread={unread} />}
               <main className={cn("min-w-0 flex-1 px-4 md:px-8 md:pt-8 md:pb-6 lg:px-16", onTask ? "pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)]" : "pt-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-24")}>
-                <div className="mx-auto max-w-[800px]">
+                <div className="mx-auto max-w-[800px] has-data-wide:max-w-[1240px]">
                   <Outlet />
                 </div>
               </main>
@@ -275,7 +229,7 @@ function MobileTopBar({ me, unread }: { me: Me; unread: number }) {
   );
 }
 
-const moreRoutes = ["/more", "/team", "/automations", "/trash", "/settings"];
+const moreRoutes = ["/more", "/today", "/pages", "/team", "/automations", "/trash", "/settings"];
 
 const tabClass = (active: boolean) => cn("relative flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium text-foreground/50", active && "bg-accent text-foreground");
 
@@ -315,7 +269,7 @@ function MobileTabBar({ pending, unread }: { pending: number; unread: number }) 
   );
 }
 
-function MoreRow({ to, icon: Icon, children, onNavigate }: { to: string; icon: typeof Inbox; children: React.ReactNode; onNavigate?: () => void }) {
+export function MoreRow({ to, icon: Icon, children, onNavigate }: { to: string; icon: typeof Inbox; children: React.ReactNode; onNavigate?: () => void }) {
   return (
     <Link to={to} onClick={onNavigate} className="flex min-h-12 items-center gap-3 border-b border-border px-4 text-[15px] last:border-0 active:bg-muted">
       <Icon className="size-5 text-muted-foreground" />
@@ -356,29 +310,17 @@ function MorePage() {
 // MoreContent is the overflow menu: the /more page on direct visits, and the tab bar's drawer.
 function MoreContent({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
-  const { projects } = useLayoutData();
   const logout = useLogout();
   return (
     <>
       <div className="mb-6 overflow-hidden rounded-xl border border-border bg-card">
+        <MorePages onNavigate={onNavigate} />
         <MoreRow to="/team" icon={Users} onNavigate={onNavigate}>Team</MoreRow>
         <MoreRow to="/automations" icon={Zap} onNavigate={onNavigate}>Automations</MoreRow>
         <MoreRow to="/trash" icon={Trash2} onNavigate={onNavigate}>Trash</MoreRow>
         <MoreRow to="/settings" icon={Settings} onNavigate={onNavigate}>Settings</MoreRow>
       </div>
-      {projects.length > 0 && (
-        <>
-          <h2 className="mb-2 px-1 text-[13px] font-medium text-muted-foreground">Projects</h2>
-          <div className="mb-6 overflow-hidden rounded-xl border border-border bg-card">
-            {projects.map((p) => (
-              <Link key={p.id} to="/projects/$id" params={{ id: p.id }} onClick={onNavigate} className="flex min-h-12 items-center justify-between border-b border-border px-4 text-[15px] last:border-0 active:bg-muted">
-                <span className="truncate">{projectName(p)}</span>
-                <span className="text-sm text-muted-foreground/70">{p.open_tasks}</span>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
+      <MoreSections onNavigate={onNavigate} />
       <div className="mb-6 flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3">
         <span className="text-[15px]">Appearance</span>
         <ThemeToggle />
@@ -396,7 +338,7 @@ function MoreContent({ onNavigate }: { onNavigate?: () => void }) {
 
 const root = createRootRoute({
   component: Shell,
-  validateSearch: (s: Record<string, unknown>): { task?: string; tab?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { task?: string; tab?: string; view?: string; filter?: unknown } => ({
     ...s,
     task: typeof s.task === "string" && s.task ? s.task : undefined,
     tab: typeof s.tab === "string" && s.tab ? s.tab : undefined,
@@ -410,6 +352,8 @@ const r = <P extends string>(path: P, component: () => React.ReactNode) => creat
 const router = createRouter({
   routeTree: root.addChildren([
     r("/", MyTasksPage),
+    r("/today", TodayPage),
+    r("/pages/$id", SavedPage),
     // Ready is an agent concept (list_ready); old links land on My tasks.
     r("/ready", () => <Navigate to="/" replace />),
     r("/team", TeamPage),

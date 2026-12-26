@@ -4,6 +4,8 @@ import { useRouter } from "@tanstack/react-router";
 import { cn } from "../lib";
 import { splitMentions } from "../quickadd";
 import { target } from "../tabs";
+import { isFileUrl } from "../files";
+import { ImageView } from "./attachments";
 import { TaskLink } from "./tasklink";
 
 type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] };
@@ -49,8 +51,9 @@ function remarkBreaks() {
 // Markdown renders task bodies and comments: GitHub-flavoured (lists, tables, task lists, links),
 // with @mentions of members shown as chips. Raw HTML is not rendered. With `breaks`, a single line
 // break is a line break.
+// With `openImages`, a picture opens at full size; leave it off inside something clickable.
 // Checklist items ("- [ ] step") show read-only: a task's steps are its todos.
-export function Markdown({ text, mentions = [], breaks = false, className }: { text: string; mentions?: string[]; breaks?: boolean; className?: string }) {
+export function Markdown({ text, mentions = [], breaks = false, openImages = false, className }: { text: string; mentions?: string[]; breaks?: boolean; openImages?: boolean; className?: string }) {
   return (
     <div className={cn("md", className)}>
       <ReactMarkdown
@@ -61,7 +64,9 @@ export function Markdown({ text, mentions = [], breaks = false, className }: { t
             type === "checkbox" ? <input type="checkbox" checked={!!checked} disabled aria-label={checked ? "Done" : "Not done"} className="mr-1.5 size-3.5 translate-y-0.5 accent-foreground" /> : null,
           // Pictures from elsewhere show as links: loading them would tell their host who read the text.
           img: ({ src, alt }) =>
-            typeof src === "string" && /^\/(?!\/)/.test(src) ? (
+            typeof src === "string" && /^\/(?!\/)/.test(src) ? openImages ? (
+              <ImageView src={src} name={alt ?? ""} className="max-h-80 max-w-full rounded-md" />
+            ) : (
               <img src={src} alt={alt ?? ""} className="max-w-full rounded-md" />
             ) : (
               <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{alt || "Image"}</a>
@@ -69,6 +74,8 @@ export function Markdown({ text, mentions = [], breaks = false, className }: { t
           a: ({ href, children }) =>
             href === "mention:" ? (
               <span className="rounded bg-accent px-0.5 font-medium text-foreground">{children}</span>
+            ) : href && isFileUrl(href) ? (
+              <a href={href} download onClick={(e) => e.stopPropagation()}>{children}</a>
             ) : href && /^\/(?!\/)/.test(href) ? (
               <AppLink href={href}>{children}</AppLink>
             ) : (

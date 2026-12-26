@@ -50,6 +50,7 @@ function jumpTo(id: string) {
 // QuotedReply is the header of a reply: who it answers and the part it's about.
 export function QuotedReply({ r }: { r?: ReplyRef }) {
   if (!r) return null;
+  if (r.deleted) return <p className="mb-1 border-l-2 border-foreground/20 pl-2 text-xs text-muted-foreground italic">{r.excerpt}</p>;
   return (
     <button
       type="button"

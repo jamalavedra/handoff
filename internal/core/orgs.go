@@ -58,6 +58,7 @@ type NewOrg struct {
 	Name       string
 	AdminEmail string
 	AdminName  string
+	Examples   bool // start with example tasks and a note, as every sign-up does
 }
 
 // CreateOrg makes a workspace with its first admin and an Inbox project.
@@ -105,7 +106,10 @@ func (s *Service) CreateOrg(ctx context.Context, in NewOrg) (*Org, *Member, erro
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO projects (org_id, name, description, created_by) VALUES ($1, $2, 'Default project', $3)`,
 			org.ID, DefaultProject, admin.ID)
-		return err
+		if err != nil || !in.Examples {
+			return err
+		}
+		return s.seedExamples(ctx, tx, org, admin)
 	})
 	if err != nil {
 		_, _ = s.DB.Pool.Exec(ctx, `DELETE FROM orgs WHERE id = $1`, org.ID)
@@ -127,7 +131,7 @@ func (s *Service) EnsureSingleOrg(ctx context.Context, adminEmail string) error 
 	if adminEmail == "" {
 		return errors.New("first start in single-org mode: set HANDOFF_ADMIN_EMAIL")
 	}
-	_, _, err := s.CreateOrg(ctx, NewOrg{Slug: s.Cfg.SingleOrg, Name: s.Cfg.SingleOrgName, AdminEmail: adminEmail})
+	_, _, err := s.CreateOrg(ctx, NewOrg{Slug: s.Cfg.SingleOrg, Name: s.Cfg.SingleOrgName, AdminEmail: adminEmail, Examples: true})
 	return err
 }
 
@@ -213,6 +217,9 @@ func (s *Service) Principal(ctx context.Context, org *Org, memberID, via string)
 				return errf(ErrForbidden, "%s's owner no longer has access", m.Name)
 			}
 			p.Owner = owner
+			if p.IsGuest() {
+				return ErrGuest
+			}
 		}
 		return nil
 	})

@@ -124,6 +124,8 @@ type RememberIn struct {
 	Until   string `json:"until,omitempty" jsonschema:"YYYY-MM-DD: stops being true after this day"`
 	Task    string `json:"task,omitempty" jsonschema:"the task the fact came from, when there is one"`
 	Noticed bool   `json:"-"`
+	// The messages it was read from, for a noticed fact.
+	Comments []string `json:"-"`
 }
 
 type MemoryFactResult struct {
@@ -235,9 +237,9 @@ func (c *call) remember(in RememberIn) (*memoryRow, bool, error) {
 		}
 	}
 	var id string
-	err = c.tx.QueryRow(c.ctx, `INSERT INTO agent_memory (org_id, scope, project_id, member_id, text, source_task, noticed, until_date, created_by, on_behalf_of)
-		VALUES ($1, $2, nullif($3,'')::uuid, nullif($4,'')::uuid, $5, $6, $7, $8, $9, nullif($10,'')::uuid) RETURNING id::text`,
-		c.p.Org.ID, scope, projectID, memberID, text, task, in.Noticed, until, c.p.Member.ID, c.p.onBehalfOf()).Scan(&id)
+	err = c.tx.QueryRow(c.ctx, `INSERT INTO agent_memory (org_id, scope, project_id, member_id, text, source_task, noticed, until_date, created_by, on_behalf_of, source_comments)
+		VALUES ($1, $2, nullif($3,'')::uuid, nullif($4,'')::uuid, $5, $6, $7, $8, $9, nullif($10,'')::uuid, coalesce($11::uuid[], '{}')) RETURNING id::text`,
+		c.p.Org.ID, scope, projectID, memberID, text, task, in.Noticed, until, c.p.Member.ID, c.p.onBehalfOf(), in.Comments).Scan(&id)
 	if err != nil {
 		return nil, false, err
 	}

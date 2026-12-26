@@ -7,7 +7,7 @@ import { Avatar, StatusCircle } from "./app";
 export type Item = MentionItem<Member, Task>;
 
 // useMentionItems is what the @ menu offers for the query being typed (null when it's closed):
-// matching members, then open tasks from search_tasks, most recently changed first.
+// matching members, then open tasks from search_tasks: best match first, or most recently changed before typing.
 export function useMentionItems(query: string | null, members: Member[], exclude?: string): Item[] {
   const q = query?.trim() ?? "";
   const [debounced, setDebounced] = useState(q);
@@ -17,7 +17,7 @@ export function useMentionItems(query: string | null, members: Member[], exclude
   }, [q]);
   const tasks = useQuery({
     queryKey: ["tasks", "mention", debounced],
-    queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { query: debounced, sort: "recent", limit: 6 }),
+    queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { query: debounced, sort: debounced ? "" : "recent", limit: 6 }),
     enabled: query !== null,
     staleTime: 30_000,
   });
@@ -49,7 +49,7 @@ export function MentionMenu({ items, active, onPick, onHover }: { items: Item[];
     >
       {item.kind === "member" ? (
         <>
-          <Avatar m={{ id: item.member.id, name: item.member.name, kind: item.member.kind }} className="size-5" />
+          <Avatar m={item.member} className="size-5" />
           <span className="min-w-0 flex-1 truncate">{item.member.name}</span>
           {item.member.kind === "agent" && <span className="shrink-0 text-xs text-muted-foreground">Agent</span>}
         </>

@@ -122,7 +122,7 @@ func createOrg(args []string) error {
 		return err
 	}
 	defer svc.DB.Close()
-	org, _, err := svc.CreateOrg(ctx, core.NewOrg{Slug: *slug, Name: *name, AdminEmail: *email})
+	org, _, err := svc.CreateOrg(ctx, core.NewOrg{Slug: *slug, Name: *name, AdminEmail: *email, Examples: true})
 	if err != nil {
 		return err
 	}

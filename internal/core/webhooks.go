@@ -291,16 +291,13 @@ func (s *Service) DeliverWebhooks(ctx context.Context) {
 func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 	var takeOns []replyJob
 	err := s.DB.InOrg(ctx, org, func(tx pgx.Tx) error {
-		// An automation assigned to the workspace's agent that came due (UTC) is handed to it once, as Run now
-		// does; an occurrence that already had a take-on (run now, or handed over) isn't run again.
-		// shortcut: UTC dates, no workspace timezone or time of day yet (#89).
-		rows, err := tx.Query(ctx, `INSERT INTO chat_replies (org_id, task_id, author_id, kind)
-			SELECT t.org_id, t.id, t.created_by, 'take_on'
-			FROM tasks t JOIN triage_settings ts ON ts.org_id = t.org_id AND ts.agent_id = t.assignee_id
+		// An automation assigned to an agent Handoff runs that came due is handed to it, as Run now does.
+		rows, err := tx.Query(ctx, `INSERT INTO chat_replies (org_id, task_id, author_id, kind, agent_id, trigger)
+			SELECT t.org_id, t.id, t.created_by, 'take_on', t.assignee_id, 'schedule'
+			FROM tasks t JOIN `+hostedAgents+` ts ON ts.org_id = t.org_id AND ts.agent_id = t.assignee_id
 			JOIN members m ON m.org_id = t.org_id AND m.id = t.assignee_id AND m.status = 'active'
-			WHERE t.deleted_at IS NULL AND t.repeat <> '' AND t.status NOT IN ('done', 'cancelled') AND t.due_at IS NOT NULL
-				AND t.due_at < (now() AT TIME ZONE 'UTC')::date + 1
-				AND NOT EXISTS (SELECT 1 FROM chat_replies r WHERE r.org_id = t.org_id AND r.task_id = t.id AND r.kind = 'take_on')
+			WHERE t.deleted_at IS NULL AND t.repeat <> '' AND t.status NOT IN ('done', 'cancelled') AND `+startsNow+`
+				AND `+notYetRun+`
 			ON CONFLICT DO NOTHING RETURNING id::text`)
 		if err != nil {
 			return err
@@ -312,25 +309,29 @@ func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 		for _, id := range ids {
 			takeOns = append(takeOns, replyJob{org: org, id: id})
 		}
-		// Due today (UTC) and assigned to an agent with a webhook: one "due" notification per agent and due date.
+		// Due and assigned to an agent with a webhook: one "due" notification per agent and due date.
 		if _, err := tx.Exec(ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt)
 			SELECT t.org_id, t.assignee_id, 'due', t.id, t.created_by, to_char(t.due_at, 'YYYY-MM-DD')
 			FROM tasks t JOIN agent_webhooks w ON w.org_id = t.org_id AND w.agent_id = t.assignee_id
-			WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND t.due_at IS NOT NULL
-				AND t.due_at < (now() AT TIME ZONE 'UTC')::date + 1
+			WHERE t.deleted_at IS NULL AND t.status NOT IN ('done', 'cancelled') AND `+startsNow+`
 				AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.org_id = t.org_id AND n.task_id = t.id AND n.kind = 'due'
 					AND n.member_id = t.assignee_id AND n.excerpt = to_char(t.due_at, 'YYYY-MM-DD'))
 			ON CONFLICT (org_id, member_id, task_id, excerpt) WHERE kind = 'due' DO NOTHING`); err != nil {
 			return err
 		}
-		// agent_done is for people only and has no webhook type; it's never sent.
-		_, err = tx.Exec(ctx, `INSERT INTO webhook_deliveries (org_id, notification_id, agent_id)
+		// agent_done is for people only and has no webhook type; it's never sent. An automation's "due" is a
+		// run of it: its history follows the delivery.
+		_, err = tx.Exec(ctx, `WITH queued AS (INSERT INTO webhook_deliveries (org_id, notification_id, agent_id)
 			SELECT n.org_id, n.id, n.member_id FROM notifications n
 			JOIN agent_webhooks w ON w.org_id = n.org_id AND w.agent_id = n.member_id
 			-- shortcut: rescans 5 minutes back, so a notification committed later than that after it was stamped is missed; queue on write if transactions ever run that long.
 			WHERE n.created_at >= greatest(w.since, w.scanned_at - interval '5 minutes') AND n.kind <> 'agent_done'
 				AND NOT EXISTS (SELECT 1 FROM webhook_deliveries d WHERE d.org_id = n.org_id AND d.notification_id = n.id)
-			ON CONFLICT DO NOTHING`)
+			ON CONFLICT DO NOTHING RETURNING org_id, notification_id, agent_id)
+			INSERT INTO automation_runs (org_id, series_id, task_id, agent_id, trigger, started_at, notification_id)
+			SELECT q.org_id, coalesce(t.series_id, t.id), t.id, q.agent_id, 'webhook', n.created_at, n.id
+			FROM queued q JOIN notifications n ON n.org_id = q.org_id AND n.id = q.notification_id
+			JOIN tasks t ON t.org_id = n.org_id AND t.id = n.task_id WHERE n.kind = 'due' AND t.repeat <> ''`)
 		if err != nil {
 			return err
 		}

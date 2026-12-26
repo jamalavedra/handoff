@@ -36,5 +36,17 @@ test("todos read as steps", () => {
 test("note updates say whether the title or the text changed", () => {
   assert.equal(eventDetail(ev("note_updated", { note_id: "n", title: "T", project_id: "p", body: "replaced", previous_body: "x" })), "text");
   assert.equal(eventDetail(ev("note_updated", { note_id: "n", title: "T", from_title: "Old", project_id: "p" })), "title");
+  assert.equal(eventDetail(ev("file_added", { attachment_id: "a", file: "plan.pdf" })), "plan.pdf");
   assert.equal(verb(ev("note_created", { note_id: "n", title: "T" })), "wrote a note");
+});
+
+test("property changes read like the built-in ones", () => {
+  const e = ev("updated", { due: "2026-11-02", from_due: "", props: [
+    { id: "p1", name: "Stage", type: "select", from: null, to: "Won" },
+    { id: "p2", name: "Owner", type: "person", from: "a", to: "b" },
+    { id: "p3", name: "Tags", type: "multi_select", from: ["EU"], to: ["EU", "US"] },
+  ] });
+  assert.equal(eventDetail(e, { a: "Ann" }), "due none → 2026-11-02, Stage none → Won, Owner Ann → another, Tags EU → EU, US");
+  assert.ok(revertable(ev("updated", { props: [{ id: "p1", name: "Stage", type: "select", from: null, to: "Won" }] })));
+  assert.equal(eventDetail(ev("reverted", { fields: ["props"] })), "properties");
 });

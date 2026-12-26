@@ -144,7 +144,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	org, admin, err := s.Svc.CreateOrg(r.Context(), core.NewOrg{Slug: in.Slug, Name: in.Name, AdminEmail: in.Email, AdminName: in.AdminName})
+	org, admin, err := s.Svc.CreateOrg(r.Context(), core.NewOrg{Slug: in.Slug, Name: in.Name, AdminEmail: in.Email, AdminName: in.AdminName, Examples: true})
 	if err != nil {
 		writeCoreErr(w, err)
 		return

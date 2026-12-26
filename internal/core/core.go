@@ -47,6 +47,7 @@ var (
 	ErrForbidden = "forbidden"
 	ErrInvalid   = "invalid"
 	ErrConflict  = "conflict"
+	ErrTooLarge  = "too_large"
 )
 
 // IsCode reports whether err is a core Error with the given code.
@@ -100,6 +101,9 @@ type Member struct {
 	ClientID    string
 	Permissions Permissions
 	CreatedAt   time.Time
+	TakesOn     string // what an agent takes on, in plain words (see routing.go)
+	Emoji       string // an agent's avatar; empty for the usual icon
+	Timezone    string // a person's, IANA name; empty is UTC
 }
 
 func (m *Member) IsAgent() bool { return m.Kind == "agent" }
@@ -114,6 +118,9 @@ type Principal struct {
 	Via string
 	// within, when set, further limits the projects this principal sees (the assistant: the person's own).
 	within map[string]bool
+	// personal marks the agent working in a person's own assistant, not on a task everyone sees: the
+	// tasks it makes for them are routed like ones they add themselves.
+	personal bool
 }
 
 // ViaAssistant marks calls the in-app assistant makes as the triage agent. Its reads leave no trace.
@@ -186,6 +193,10 @@ type call struct {
 	// visible is the set of project IDs the principal may see.
 	visible  []string
 	projects map[string]*Project
+	// props are the projects' own properties, by project id; nil until loadProps.
+	props map[string][]PropertyOut
+	// shared is the set of task IDs a guest may open; nil for everyone else.
+	shared []string
 	// triage is set while creating tasks that the workspace's triage agent should evaluate.
 	triage bool
 	// mine is set while a person creates tasks in the web app: unassigned ones go to them.
@@ -194,7 +205,15 @@ type call struct {
 	after []func()
 }
 
+// run refuses guests: an operation is open to them only when it uses runShared (see guests.go).
 func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error) error {
+	if p.IsGuest() {
+		return ErrGuest
+	}
+	return s.runShared(ctx, p, fn)
+}
+
+func (s *Service) runShared(ctx context.Context, p *Principal, fn func(c *call) error) error {
 	if p == nil || p.Org == nil || p.Member == nil {
 		return errf(ErrForbidden, "not authenticated")
 	}
@@ -222,12 +241,12 @@ func (s *Service) run(ctx context.Context, p *Principal, fn func(c *call) error)
 	return err
 }
 
-const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at`
+const memberCols = `id, kind, name, coalesce(email, ''), role, status, coalesce(owner_id::text, ''), coalesce(oauth_client_id, ''), permissions, created_at, takes_on, emoji, timezone`
 
 func scanMember(row pgx.Row) (*Member, error) {
 	m := &Member{}
 	var perms []byte
-	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt); err != nil {
+	if err := row.Scan(&m.ID, &m.Kind, &m.Name, &m.Email, &m.Role, &m.Status, &m.OwnerID, &m.ClientID, &perms, &m.CreatedAt, &m.TakesOn, &m.Emoji, &m.Timezone); err != nil {
 		return nil, err
 	}
 	if len(perms) > 0 {
@@ -265,21 +284,19 @@ func (c *call) loadProjects() error {
 	}
 	c.projects = map[string]*Project{}
 	c.visible = nil
+	if c.p.IsGuest() {
+		// No project is visible to a guest, whatever its visibility.
+		c.visible = []string{}
+		c.shared, err = c.sharedTasks()
+		return err
+	}
 	human := c.p.Member
 	if c.p.Owner != nil {
 		human = c.p.Owner
 	}
-	admin := human.Role == "admin"
 	for _, pr := range ps {
 		c.projects[pr.ID] = pr
-		if pr.ArchivedAt != nil {
-			continue
-		}
-		ok := pr.Visibility == "company" || admin || slices.Contains(pr.memberIDs, human.ID) || pr.createdBy == human.ID
-		if ok && c.p.Member.IsAgent() {
-			perm := c.p.Member.Permissions.Projects
-			ok = slices.Contains(perm, "*") || slices.Contains(perm, pr.ID)
-		}
+		ok := seesProject(pr, human, c.p.Member)
 		if ok && c.p.within != nil {
 			ok = c.p.within[pr.ID]
 		}
@@ -291,6 +308,20 @@ func (c *call) loadProjects() error {
 		c.visible = []string{}
 	}
 	return nil
+}
+
+// seesProject reports whether m can see a live project: human is m, or the person m (an agent) acts for,
+// whose view the agent's own permissions narrow.
+func seesProject(pr *Project, human, m *Member) bool {
+	if pr == nil || pr.ArchivedAt != nil {
+		return false
+	}
+	ok := pr.Visibility == "company" || human.Role == "admin" || slices.Contains(pr.memberIDs, human.ID) || pr.createdBy == human.ID
+	if m.IsAgent() {
+		perm := m.Permissions.Projects
+		ok = ok && (slices.Contains(perm, "*") || slices.Contains(perm, pr.ID))
+	}
+	return ok
 }
 
 func (c *call) canSeeProject(id string) bool { return slices.Contains(c.visible, id) }
@@ -319,9 +350,12 @@ func (c *call) eventID(taskID, kind string, data map[string]any) (int64, error) 
 
 // MemberRef is how other members appear in outputs.
 type MemberRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Emoji string `json:"emoji,omitempty"`
+	// Guest marks someone from outside, so nobody takes them for a colleague.
+	Guest bool `json:"guest,omitempty" jsonschema:"someone from outside the workspace this task is shared with"`
 }
 
 func (c *call) ref(id string) *MemberRef {
@@ -332,10 +366,15 @@ func (c *call) ref(id string) *MemberRef {
 	if !ok {
 		return &MemberRef{ID: id, Name: "unknown", Kind: "human"}
 	}
-	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind}
+	return m.ref()
 }
 
-// resolveMember accepts "me", "owner", a member id, an email or a name.
+func (m *Member) ref() *MemberRef {
+	return &MemberRef{ID: m.ID, Name: m.Name, Kind: m.Kind, Emoji: m.Emoji, Guest: m.Role == roleGuest}
+}
+
+// resolveMember accepts "me", "owner", a member id, an email or a name. Guests aren't found: work is
+// never given to them.
 func (c *call) resolveMember(s string) (*Member, error) {
 	s = strings.TrimSpace(s)
 	switch strings.ToLower(s) {
@@ -347,12 +386,12 @@ func (c *call) resolveMember(s string) (*Member, error) {
 		}
 		return c.p.Member, nil
 	}
-	if m, ok := c.members[s]; ok && m.Status != "revoked" {
+	if m, ok := c.members[s]; ok && m.Status != "revoked" && m.Role != roleGuest {
 		return m, nil
 	}
 	var match *Member
 	for _, m := range c.members {
-		if m.Status == "revoked" {
+		if m.Status == "revoked" || m.Role == roleGuest {
 			continue
 		}
 		if strings.EqualFold(m.Email, s) || strings.EqualFold(m.Name, s) {

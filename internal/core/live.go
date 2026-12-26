@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // HereOut is someone else who has a task open.
@@ -20,9 +22,12 @@ const (
 	typingFor = "6 seconds"
 )
 
-func (c *call) markSeen(taskID string) error {
-	_, err := c.tx.Exec(c.ctx, `INSERT INTO task_seen (org_id, member_id, task_id) VALUES ($1, $2, $3)
-		ON CONFLICT (org_id, member_id, task_id) DO UPDATE SET seen_at = now()`, c.p.Org.ID, c.p.Member.ID, taskID)
+// markSeen records that the caller has a task or note (kind) open. An open page keeps calling it, so a
+// new visit starts only after a minute without one.
+func (c *call) markSeen(kind, id string) error {
+	_, err := c.tx.Exec(c.ctx, fmt.Sprintf(`INSERT INTO %[1]s_seen AS s (org_id, member_id, %[1]s_id) VALUES ($1, $2, $3)
+		ON CONFLICT (org_id, member_id, %[1]s_id) DO UPDATE SET seen_at = now(),
+			opens = s.opens + (s.seen_at < now() - interval '1 minute')::int`, kind), c.p.Org.ID, c.p.Member.ID, id)
 	return err
 }
 
@@ -35,9 +40,10 @@ func (c *call) markHere(taskID string, d time.Duration, typing *bool) error {
 	return err
 }
 
-func (c *call) here(taskID string) ([]HereOut, error) {
-	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text, typing_until > now() FROM presence
-		WHERE task_id = $1 AND here_until > now() AND member_id <> $2 ORDER BY member_id`, taskID, c.p.Member.ID)
+// here is who else has a task (presence, task_id) or a note (note_presence, note_id) open.
+func (c *call) here(table, col, id string) ([]HereOut, error) {
+	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text, typing_until > now() FROM `+table+`
+		WHERE `+col+` = $1 AND here_until > now() AND member_id <> $2 ORDER BY member_id`, id, c.p.Member.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +62,33 @@ func (c *call) here(taskID string) ([]HereOut, error) {
 	return out, rows.Err()
 }
 
+// ViewedOut is when someone else last opened a task or note.
+type ViewedOut struct {
+	Member *MemberRef `json:"member"`
+	At     string     `json:"at"`
+}
+
+// viewed is which people last opened a task or note (kind), latest first. It's shown to people; agents
+// have no use for who read what.
+func (c *call) viewed(kind, id string) ([]ViewedOut, error) {
+	if c.p.Member.IsAgent() || c.p.IsGuest() {
+		return nil, nil
+	}
+	rows, err := c.tx.Query(c.ctx, fmt.Sprintf(`SELECT s.member_id::text, s.seen_at FROM %[1]s_seen s JOIN members m ON m.org_id = s.org_id AND m.id = s.member_id
+		WHERE s.%[1]s_id = $1 AND s.member_id <> $2 AND m.kind = 'human' AND m.status = 'active' ORDER BY s.seen_at DESC LIMIT 20`, kind), id, c.p.Member.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []ViewedOut
+	var who string
+	var at time.Time
+	_, err = pgx.ForEachRow(rows, []any{&who, &at}, func() error {
+		out = append(out, ViewedOut{c.ref(who), ts(&at)})
+		return nil
+	})
+	return out, err
+}
+
 type WatchTaskIn struct {
 	ID     string `json:"id"`
 	Typing bool   `json:"typing,omitempty" jsonschema:"you are writing a comment; shows as typing for a few seconds"`
@@ -69,7 +102,7 @@ type WatchTaskOut struct {
 // WatchTask tells others you have a task open (and whether you're typing) for the next 30 seconds.
 func (s *Service) WatchTask(ctx context.Context, p *Principal, in WatchTaskIn) (WatchTaskOut, error) {
 	var out WatchTaskOut
-	err := s.run(ctx, p, func(c *call) error {
+	err := s.runShared(ctx, p, func(c *call) error {
 		r, err := c.getTask(in.ID, false, false)
 		if err != nil {
 			return err
@@ -83,7 +116,34 @@ func (s *Service) WatchTask(ctx context.Context, p *Principal, in WatchTaskIn) (
 		if err != nil {
 			return err
 		}
-		out.Here, err = c.here(r.ID)
+		out.Here, err = c.here("presence", "task_id", r.ID)
+		return err
+	})
+	return out, err
+}
+
+type WatchNoteIn struct {
+	ID    string `json:"id"`
+	Leave bool   `json:"leave,omitempty" jsonschema:"you closed the note"`
+}
+
+// WatchNote tells others you have a note open for the next 30 seconds.
+func (s *Service) WatchNote(ctx context.Context, p *Principal, in WatchNoteIn) (WatchTaskOut, error) {
+	var out WatchTaskOut
+	err := s.run(ctx, p, func(c *call) error {
+		r, err := c.getNote(in.ID, true, false)
+		if err != nil {
+			return err
+		}
+		lease := humanHere
+		if in.Leave {
+			lease = 0
+		}
+		if _, err := c.tx.Exec(c.ctx, `INSERT INTO note_presence (org_id, note_id, member_id, here_until) VALUES ($1, $2, $3, now() + $4 * interval '1 second')
+			ON CONFLICT (org_id, note_id, member_id) DO UPDATE SET here_until = EXCLUDED.here_until`, p.Org.ID, r.ID, p.Member.ID, lease.Seconds()); err != nil {
+			return err
+		}
+		out.Here, err = c.here("note_presence", "note_id", r.ID)
 		return err
 	})
 	return out, err

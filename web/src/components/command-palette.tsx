@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Activity, Bell, Bot, Calendar, CalendarX, CheckSquare, CircleCheck, Flag, FolderKanban, Keyboard, Monitor, Moon, Plus, Settings, Sparkles, Sun, Trash2, UserRound, Users, Zap } from "lucide-react";
-import { api, projectName, type Member, type Project, type Task } from "../lib";
+import { Activity, Bell, Bot, Calendar, CalendarX, CheckSquare, CircleCheck, FileText, Flag, FolderKanban, Keyboard, Monitor, Moon, Plus, Settings, Sparkles, Sun, Trash2, UserRound, Users, Zap } from "lucide-react";
+import { api, projectName, type Member, type MemberRef, type Note, type Project, type Task } from "../lib";
+import { ranked } from "../fuzzy";
 import { addDays, isoDate } from "../quickadd";
 import { useMe } from "../main";
 import { useSelection } from "../hooks/use-selection";
@@ -20,12 +21,13 @@ const PaletteContext = createContext<Ctx>({ open: () => {} });
 export const useCommandPalette = () => useContext(PaletteContext);
 
 type Item = { id: string; label: string; icon: typeof Plus; keys?: string; run: () => void };
+type Found = { tasks: Task[]; notes: Note[]; people: MemberRef[]; projects: Project[] };
 type Step = "due" | "assign" | "project" | "priority";
 const priorityText = ["Urgent", "High", "Normal", "Low", "Someday"];
 
 const isMod = (e: React.KeyboardEvent | React.PointerEvent) => e.metaKey || e.ctrlKey;
 
-// CommandPaletteProvider owns ⌘K: jump anywhere, run an action, or find a task by title.
+// CommandPaletteProvider owns ⌘K: jump anywhere, run an action, or find a task, note, person or project.
 export function CommandPaletteProvider({ onShortcuts, children }: { onShortcuts: () => void; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -44,7 +46,7 @@ export function CommandPaletteProvider({ onShortcuts, children }: { onShortcuts:
   return (
     <PaletteContext.Provider value={ctx}>
       {children}
-      <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false} title="Command menu" description="Jump to a page, run an action, or find a task" className="top-24 translate-y-0 rounded-2xl sm:max-w-xl">
+      <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false} title="Command menu" description="Jump to a page, run an action, or find a task, note, person or project" className="top-24 translate-y-0 rounded-2xl sm:max-w-xl">
         {open && <Palette query={query} setQuery={setQuery} close={() => setOpen(false)} onShortcuts={onShortcuts} />}
       </CommandDialog>
     </PaletteContext.Provider>
@@ -64,9 +66,9 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
     return () => clearTimeout(t);
   }, [q]);
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
-  const tasks = useQuery({
-    queryKey: ["tasks", "palette", debounced],
-    queryFn: () => api.tool<{ tasks: Task[] }>("search_tasks", { query: debounced, limit: 8 }),
+  const search = useQuery({
+    queryKey: ["search", debounced],
+    queryFn: () => api.tool<Found>("search", { query: debounced }),
     enabled: debounced.length > 1,
     placeholderData: (prev) => prev,
   });
@@ -90,6 +92,7 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
   ];
   const pages: Item[] = [
     { id: "/", label: "My tasks", icon: CheckSquare, keys: "G T", run: to("/") },
+    { id: "/today", label: "Today", icon: Sun, run: to("/today") },
     { id: "/notifications", label: "Notifications", icon: Bell, keys: "G N", run: to("/notifications") },
     { id: "/team", label: "Team", icon: Users, run: to("/team") },
     { id: "/projects", label: "Projects", icon: FolderKanban, keys: "G P", run: to("/projects") },
@@ -134,9 +137,9 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
     { id: "priority", label: "Set priority…", icon: Flag, run: next("priority") },
     { id: "trash", label: `Move ${them} to trash`, icon: Trash2, run: act((ids) => { select.clear(); return bulk.trash(ids); }) },
   ] : [];
-  const match = (s: string) => !q || s.toLowerCase().includes(q);
+  const match = (items: Item[]) => ranked(items, q, (i) => i.label);
   if (step) {
-    const shown = steps[step].items.filter((i) => match(i.label));
+    const shown = match(steps[step].items);
     return (
       <>
         <CommandInput
@@ -152,11 +155,23 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
       </>
     );
   }
-  const shownSelection = selection.filter((a) => match(a.label));
-  const shownActions = actions.filter((a) => match(a.label));
-  const shownPages = pages.filter((p) => match(p.label));
-  const shownProjects = (projects.data?.projects ?? []).filter((p) => match(p.name)).slice(0, q ? 6 : 4);
-  const found = debounced.length > 1 ? tasks.data?.tasks ?? [] : [];
+  const shownSelection = match(selection);
+  const shownActions = match(actions);
+  const shownPages = match(pages);
+  const found = debounced.length > 1 ? search.data : undefined;
+  const shownProjects = found?.projects ?? ranked(projects.data?.projects ?? [], q, (p) => p.name).slice(0, q ? 6 : 4);
+  // With a query projects are results, right after the rest; without one they're the last shortcuts.
+  const projectGroup = (
+    <CommandGroup heading="Projects">
+      {shownProjects.map((p) => (
+        <CommandItem key={p.id} value={`project-${p.id}`} onSelect={go(() => navigate({ to: "/projects/$id", params: { id: p.id } }), `/projects/${p.id}`)}>
+          <FolderKanban className="text-muted-foreground" />
+          <span className="truncate">{projectName(p)}</span>
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">{p.open_tasks}</span>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
   const openTask = (id: string) => go(() => navigate({ to: "/tasks/$id", params: { id } }), taskHref(id));
   return (
     <div
@@ -164,13 +179,13 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
       onKeyDownCapture={(e) => { if (e.key === "Enter") mod.current = isMod(e); }}
       onPointerDownCapture={(e) => { mod.current = isMod(e); }}
     >
-      <CommandInput placeholder="Search tasks, pages and actions…" value={query} onValueChange={setQuery} />
+      <CommandInput placeholder="Search tasks, notes, people and projects…" value={query} onValueChange={setQuery} />
       <CommandList className="max-h-[min(60dvh,26rem)]">
-        <CommandEmpty>{tasks.isFetching ? "Searching…" : "No matches."}</CommandEmpty>
+        <CommandEmpty>{search.isFetching ? "Searching…" : "No matches."}</CommandEmpty>
         {shownSelection.length > 0 && <Group heading={`Selected (${n})`} items={shownSelection} />}
-        {found.length > 0 && (
+        {!!found?.tasks.length && (
           <CommandGroup heading="Tasks">
-            {found.map((t) => (
+            {found.tasks.map((t) => (
               <CommandItem key={t.id} value={`task-${t.id}`} onSelect={openTask(t.id)}>
                 <CheckSquare className="text-muted-foreground" />
                 <span className="truncate">{t.title}</span>
@@ -179,19 +194,31 @@ function Palette({ query, setQuery, close, onShortcuts }: { query: string; setQu
             ))}
           </CommandGroup>
         )}
-        {shownActions.length > 0 && <Group heading="Actions" items={shownActions} />}
-        {shownPages.length > 0 && <Group heading="Go to" items={shownPages} />}
-        {shownProjects.length > 0 && (
-          <CommandGroup heading="Projects">
-            {shownProjects.map((p) => (
-              <CommandItem key={p.id} value={`project-${p.id}`} onSelect={go(() => navigate({ to: "/projects/$id", params: { id: p.id } }), `/projects/${p.id}`)}>
-                <FolderKanban className="text-muted-foreground" />
-                <span className="truncate">{projectName(p)}</span>
-                <span className="ml-auto text-xs text-muted-foreground tabular-nums">{p.open_tasks}</span>
+        {!!found?.notes.length && (
+          <CommandGroup heading="Notes">
+            {found.notes.map((n) => (
+              <CommandItem key={n.id} value={`note-${n.id}`} onSelect={go(() => navigate({ to: "/notes/$id", params: { id: n.id } }), `/notes/${n.id}`)}>
+                <FileText className="text-muted-foreground" />
+                <span className="truncate">{n.title}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{n.project}</span>
               </CommandItem>
             ))}
           </CommandGroup>
         )}
+        {!!found?.people.length && (
+          <CommandGroup heading="People">
+            {found.people.map((m) => (
+              <CommandItem key={m.id} value={`person-${m.id}`} onSelect={go(() => navigate({ to: "/team", hash: m.id }))}>
+                {m.kind === "agent" ? <Bot className="text-muted-foreground" /> : <UserRound className="text-muted-foreground" />}
+                <span className="truncate">{m.name}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {shownProjects.length > 0 && q && projectGroup}
+        {shownActions.length > 0 && <Group heading="Actions" items={shownActions} />}
+        {shownPages.length > 0 && <Group heading="Go to" items={shownPages} />}
+        {shownProjects.length > 0 && !q && projectGroup}
       </CommandList>
     </div>
   );

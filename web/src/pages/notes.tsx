@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useCanGoBack, useNavigate, useParams, useRouter } from "@tanstack/react-router";
-import { ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Bot, ChevronLeft, History, Link2, MoreHorizontal, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ago, api, cn, type Event, type Note } from "../lib";
+import type { Here, Viewed } from "../presence";
+import { useWatch } from "../hooks/use-watch";
+import { Presence } from "../components/presence";
 import { Card, Empty, ErrorText } from "../components/app";
+import { Attachments } from "../components/attachments";
 import { DocEditor } from "../components/editor";
-import { undoable } from "../components/feedback";
+import { copyForAgent, undoable } from "../components/feedback";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -16,7 +20,7 @@ import { EventLine } from "./tasks";
 // Notes are markdown documents inside a project: what the team knows about it. They're made from the
 // project's Notes tab, and the workspace's agent reads them as context for the project's tasks.
 
-type NoteDetail = { note: Note; events: Event[] };
+type NoteDetail = { note: Note; events: Event[]; here?: Here[]; viewed?: Viewed[] };
 
 const pageSize = 100;
 
@@ -129,6 +133,7 @@ export function NotePage() {
   const canGoBack = useCanGoBack();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["note", id], queryFn: () => api.tool<NoteDetail>("get_note", { id }) });
+  useWatch("watch_note", id);
   const [menu, setMenu] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const update = useMutation({
@@ -172,6 +177,7 @@ export function NotePage() {
           <span className="mx-1.5">/</span>Notes
           {locked && <span className="ml-2 font-medium text-red-600">In trash</span>}
         </span>
+        <Presence here={q.data.here} viewed={q.data.viewed} />
         <button onClick={copy} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Copy link" title="Copy link">
           <Link2 className="size-4" />
         </button>
@@ -183,6 +189,7 @@ export function NotePage() {
             <div role="menu">
               <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { setActivityOpen(true); setMenu(false); }}><History className="size-4" />Activity <span className="ml-auto text-xs text-muted-foreground/70 tabular-nums">{q.data.events.length}</span></button>
               <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { copy(); setMenu(false); }}><Link2 className="size-4" />Copy link</button>
+              <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { copyForAgent({ kind: "note", id: n.id, title: n.title }); setMenu(false); }}><Bot className="size-4" />Copy for agent</button>
               {locked
                 ? <button role="menuitem" className={cn(item, "text-foreground/80")} onClick={() => { restore.mutate(); setMenu(false); }}><RotateCcw className="size-4" />Restore</button>
                 : <button role="menuitem" className={cn(item, "text-red-600")} onClick={() => { trash.mutate(); setMenu(false); }}><Trash2 className="size-4" />Move to trash</button>}
@@ -201,6 +208,7 @@ export function NotePage() {
       <div className="mb-10">
         <DocEditor key={n.id} id={n.id} body={n.body ?? ""} name={n.title} empty="Write the note…" disabled={locked} onSave={(body) => update.mutateAsync({ body })} />
       </div>
+      {!locked && <Attachments key={`files-${n.id}`} parent={{ note: n.id }} />}
 
       <Dialog open={activityOpen} onOpenChange={setActivityOpen}>
         <DialogContent className="max-h-[80dvh] overflow-y-auto rounded-2xl sm:max-w-lg">

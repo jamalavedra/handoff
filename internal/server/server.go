@@ -89,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("POST /api/tools/{name}", s.callTool)
 	org.HandleFunc("GET /api/live", s.liveStream)
 	org.HandleFunc("GET /api/image", s.blockImage)
+	org.HandleFunc("POST /api/uploads", s.upload)
+	org.HandleFunc("GET /api/files/{id}", s.file)
 	org.HandleFunc("GET /api/oauth/request/{id}", s.oauthRequest)
 	org.HandleFunc("POST /api/oauth/consent", s.consent)
 	org.HandleFunc("GET /api/agents/{id}/keys", s.listKeys)
@@ -257,8 +259,19 @@ func (s *Server) sessionPrincipal(r *http.Request) (*core.Principal, error) {
 	return p, nil
 }
 
-// apiPrincipal accepts a session (web app, CSRF-checked) or a bearer credential (scripts).
+// apiPrincipal is the caller of a JSON route. Guests are refused: a route is open to them only when it
+// asks for anyPrincipal, and then it must reach nothing but the tasks shared with them.
 func (s *Server) apiPrincipal(w http.ResponseWriter, r *http.Request) *core.Principal {
+	p := s.anyPrincipal(w, r)
+	if p.IsGuest() {
+		writeCoreErr(w, core.ErrGuest)
+		return nil
+	}
+	return p
+}
+
+// anyPrincipal accepts a session (web app, CSRF-checked) or a bearer credential (scripts).
+func (s *Server) anyPrincipal(w http.ResponseWriter, r *http.Request) *core.Principal {
 	if bearer(r) != "" {
 		p, err := s.agentPrincipal(r, "api")
 		if err != nil {
@@ -307,7 +320,7 @@ func writeCoreErr(w http.ResponseWriter, err error) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	code := map[string]int{core.ErrNotFound: 404, core.ErrForbidden: 403, core.ErrInvalid: 400, core.ErrConflict: 409}[ce.Code]
+	code := map[string]int{core.ErrNotFound: 404, core.ErrForbidden: 403, core.ErrInvalid: 400, core.ErrConflict: 409, core.ErrTooLarge: 413}[ce.Code]
 	if code == 0 {
 		code = 400
 	}
@@ -332,8 +345,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, base)
 		return
 	}
-	base["org"] = p.Org
-	base["member"] = map[string]any{"id": p.Member.ID, "name": p.Member.Name, "email": p.Member.Email, "role": p.Member.Role}
+	if !p.IsGuest() {
+		base["org"] = p.Org
+	}
+	base["member"] = map[string]any{"id": p.Member.ID, "name": p.Member.Name, "email": p.Member.Email, "role": p.Member.Role, "timezone": p.Member.Timezone}
 	writeJSON(w, 200, base)
 }
 
@@ -343,7 +358,7 @@ func (s *Server) callTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "unknown tool")
 		return
 	}
-	p := s.apiPrincipal(w, r)
+	p := s.anyPrincipal(w, r) // the registry refuses guests any tool that isn't marked for them
 	if p == nil {
 		return
 	}
@@ -486,7 +501,8 @@ func clientIP(r *http.Request) string {
 // blockImage serves a picture an agent's block shows, fetched by the server so viewers never contact
 // the site it comes from. Only signed addresses are served (see core.ProxyImage).
 func (s *Server) blockImage(w http.ResponseWriter, r *http.Request) {
-	if p := s.apiPrincipal(w, r); p == nil {
+	// Guests see the pictures in their task's chat; the signature stands for having been shown the address.
+	if p := s.anyPrincipal(w, r); p == nil {
 		return
 	}
 	ct, b, err := s.Svc.ProxyImage(r.Context(), r.URL.Query().Get("u"), r.URL.Query().Get("s"))

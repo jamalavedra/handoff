@@ -12,7 +12,7 @@ import (
 // handed to it, triage), each step goes out on handoff_live as it happens, so open screens can show
 // what it's doing. A step says what was asked and how it went, never what a tool returned:
 //
-//	{"org", "kind": "progress", "task"?, "project"?, "member"?, "turn", "step"?, "done"?}
+//	{"org", "kind": "progress", "task"?, "project"?, "member"?, "turn", "agent"?, "step"?, "done"?}
 //
 // A turn in someone's own assistant names the member, and only they hear it; work on a task names the
 // task and its project, and whoever can see that project hears it. done ends the turn.
@@ -39,6 +39,7 @@ const (
 // progress is who hears one turn's steps.
 type progress struct {
 	org, task, project, member, turn string
+	agent                            *MemberRef // who is working
 	sent                             int
 	last                             string
 	trail                            []ActivityStep // the steps sent, for the message that ends the turn
@@ -51,6 +52,7 @@ type progressMsg struct {
 	Project string        `json:"project,omitempty"`
 	Member  string        `json:"member,omitempty"`
 	Turn    string        `json:"turn,omitempty"`
+	Agent   *MemberRef    `json:"agent,omitempty"`
 	Step    *ActivityStep `json:"step,omitempty"`
 	Done    bool          `json:"done,omitempty"`
 }
@@ -82,7 +84,7 @@ func (s *Service) progressDone(ctx context.Context, pr *progress) {
 func (s *Service) publishProgress(ctx context.Context, pr *progress, st *ActivityStep, done bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), progressTimeout)
 	defer cancel()
-	m := progressMsg{Org: pr.org, Kind: "progress", Task: pr.task, Project: pr.project, Member: pr.member, Turn: pr.turn, Step: st, Done: done}
+	m := progressMsg{Org: pr.org, Kind: "progress", Task: pr.task, Project: pr.project, Member: pr.member, Turn: pr.turn, Agent: pr.agent, Step: st, Done: done}
 	b, _ := json.Marshal(m)
 	if len(b) > progressMaxBytes && st != nil {
 		st.Tasks = nil

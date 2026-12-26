@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
-import { Activity, ArrowLeft, ArrowRight, Bell, Bot, CheckSquare, FileText, FolderKanban, LayoutGrid, Plus, Settings, Trash2, Users, X, Zap, Plug } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, Bell, Bot, CheckSquare, FileText, FolderKanban, LayoutGrid, Plus, Settings, Trash2, Users, X, Zap, Plug, ListFilter, Sun } from "lucide-react";
 import { api, cn, type Note, type Project, type Task } from "../lib";
 import { agentOnIt } from "../quickadd";
 import * as tabs from "../tabs";
 import { StatusCircle } from "./app";
 import { typing } from "./shortcuts";
 import { useMedia } from "@/hooks/use-mobile";
+import { useViews } from "../hooks/use-list-view";
 
 // Tabs are a desktop thing: phones have the bottom tab bar.
 const desktop = window.matchMedia("(min-width: 768px)");
@@ -260,6 +261,7 @@ function TabItem({ tab, active, only, ref }: { tab: tabs.Tab; active: boolean; o
 
 const pages: Record<string, { label: string; icon: typeof Bell }> = {
   "/": { label: "My tasks", icon: CheckSquare },
+  "/today": { label: "Today", icon: Sun },
   "/notifications": { label: "Notifications", icon: Bell },
   "/team": { label: "Team", icon: Users },
   "/projects": { label: "Projects", icon: FolderKanban },
@@ -287,6 +289,7 @@ function TabLabel({ href, onMissing }: { href: string; onMissing?: () => void })
   if (t.kind === "task") return <TaskLabel id={t.id} onMissing={onMissing} />;
   if (t.kind === "project") return <ProjectLabel id={t.id} />;
   if (t.kind === "note") return <NoteLabel id={t.id} />;
+  if (t.path.startsWith("/pages/")) return <SavedPageLabel id={t.path.slice("/pages/".length)} />;
   const page = pages[t.path] ?? { label: "Handoff", icon: LayoutGrid };
   return (
     <>
@@ -352,6 +355,17 @@ function NoteLabel({ id }: { id: string }) {
     <>
       <span className={iconBox}><FileText className="size-3.5 text-foreground/50" /></span>
       <Title muted={!q.data}>{q.data?.note.title ?? (q.isError ? "Note not found" : "Loading…")}</Title>
+    </>
+  );
+}
+
+function SavedPageLabel({ id }: { id: string }) {
+  const views = useViews();
+  const page = views.data?.views.find((v) => v.id === id);
+  return (
+    <>
+      <span className={iconBox}><ListFilter className="size-3.5 text-foreground/50" /></span>
+      <Title muted={!page}>{page?.name ?? (views.isLoading ? "Loading…" : "Page")}</Title>
     </>
   );
 }

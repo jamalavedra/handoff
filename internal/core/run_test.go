@@ -214,18 +214,23 @@ func TestScheduledAutomation(t *testing.T) {
 
 	s.DeliverWebhooks(e.ctx)
 	got := takeOns()
-	if got[due] != 1 || got[ran] != 1 || got[later] != 0 || got[once] != 0 || got[mine] != 0 || got[trashed] != 0 {
+	// The one-off starts because it was made for the agent, not on a schedule.
+	if got[due] != 1 || got[ran] != 1 || got[later] != 0 || got[once] != 1 || got[mine] != 0 || got[trashed] != 0 {
 		t.Fatalf("after one sweep: %v", got)
 	}
 	// Finished runs aren't started again by later sweeps.
 	if err := d.InOrg(e.ctx, admin.Org.ID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(e.ctx, `UPDATE chat_replies SET state = 'done'`)
+		if _, err := tx.Exec(e.ctx, `UPDATE chat_replies SET state = 'done'`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(e.ctx, `INSERT INTO automation_runs (org_id, series_id, task_id, agent_id, trigger, status, ended_at)
+			SELECT org_id, task_id, task_id, agent_id, trigger, 'done', now() FROM chat_replies WHERE trigger <> 'assigned'`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	s.DeliverWebhooks(e.ctx)
-	if got := takeOns(); got[due] != 1 || got[ran] != 1 || len(got) != 2 {
+	if got := takeOns(); got[due] != 1 || got[ran] != 1 || got[once] != 1 || len(got) != 3 {
 		t.Fatalf("after a second sweep: %v", got)
 	}
 }

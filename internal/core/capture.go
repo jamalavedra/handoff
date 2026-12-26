@@ -31,7 +31,7 @@ const captureBurst = 6 // comments since the last capture that run it at once
 func enqueueCapture(ctx context.Context, tx pgx.Tx, org, task, member string) (bool, error) {
 	var burst bool
 	if err := tx.QueryRow(ctx, `SELECT count(*) >= $2 FROM comments c JOIN tasks t ON t.org_id = c.org_id AND t.id = c.task_id
-		WHERE c.task_id = $1 AND c.created_at > coalesce(t.captured_at, '-infinity'::timestamptz)`, task, captureBurst).Scan(&burst); err != nil {
+		WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce(t.captured_at, '-infinity'::timestamptz)`, task, captureBurst).Scan(&burst); err != nil {
 		return false, err
 	}
 	delay := captureDelay
@@ -68,6 +68,29 @@ func (s *Service) enqueueCapture(ctx context.Context, org, task, member string) 
 	}
 }
 
+// unlearn takes back what the agent noticed in a stretch of chat when one of its messages changes, and
+// has it read that stretch again as it is now.
+func (c *call) unlearn(r *commentRow) error {
+	var from *time.Time
+	if err := c.tx.QueryRow(c.ctx, `WITH gone AS (UPDATE agent_memory SET superseded_at = now(), updated_at = now()
+			WHERE $1::uuid = ANY(source_comments) AND superseded_at IS NULL AND removed_at IS NULL RETURNING source_comments)
+		SELECT min(cm.created_at) FROM comments cm WHERE cm.id IN (SELECT unnest(source_comments) FROM gone)`, r.id).Scan(&from); err != nil || from == nil {
+		return err
+	}
+	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET captured_at = least(captured_at, $2::timestamptz - interval '1 microsecond') WHERE id = $1`, r.taskID, *from); err != nil {
+		return err
+	}
+	member := r.author
+	if m := c.members[member]; m == nil || m.IsAgent() {
+		member = ""
+	}
+	dueNow, err := enqueueCapture(c.ctx, c.tx, c.p.Org.ID, r.taskID, member)
+	if dueNow {
+		c.after = append(c.after, c.s.wakeJobs)
+	}
+	return err
+}
+
 const captureNote = `You consolidate what the workspace's agent should remember from a task's chat. Answer with JSON only:
 {"add": [{"scope": "person" or "project", "text": "one short fact in a sentence", "until": "YYYY-MM-DD"?}], "supersede": [{"id", "reason"}]}
 - At most 5 adds. Facts worth keeping: who people are and what they prefer, decisions the chat settled, outcomes now true, constraints that will still matter later.
@@ -78,6 +101,7 @@ const captureNote = `You consolidate what the workspace's agent should remember 
 - Keep each fact a short sentence from the chat, not a summary of the task.`
 
 type captureLine struct {
+	id     string
 	author string
 	agent  bool
 	name   string
@@ -149,16 +173,17 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 		}
 		// The comments it hasn't read yet, oldest forty: the rest still count as unread, so the
 		// next trigger picks up where this run stopped.
-		rows, err := c.tx.Query(ctx, `SELECT c.author_id::text, c.author_id::text = $2, m.name, c.body, c.created_at FROM comments c
+		rows, err := c.tx.Query(ctx, `SELECT c.id::text, c.author_id::text, c.author_id IN (SELECT h.agent_id FROM `+hostedAgents+` h), m.name, c.body, c.created_at FROM comments c
 			JOIN members m ON m.org_id = c.org_id AND m.id = c.author_id
-			WHERE c.task_id = $1 AND c.created_at > coalesce($3, '-infinity'::timestamptz)
-			ORDER BY c.created_at ASC LIMIT 40`, j.Task, st.AgentID, capturedAt)
+			WHERE c.task_id = $1 AND c.deleted_at IS NULL AND c.created_at > coalesce($2, '-infinity'::timestamptz)
+				AND m.role <> 'guest' -- someone from outside doesn't get to teach it anything
+			ORDER BY c.created_at ASC LIMIT 40`, j.Task, capturedAt)
 		if err != nil {
 			return err
 		}
 		chat, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (captureLine, error) {
 			var l captureLine
-			return l, r.Scan(&l.author, &l.agent, &l.name, &l.body, &l.at)
+			return l, r.Scan(&l.id, &l.author, &l.agent, &l.name, &l.body, &l.at)
 		})
 		if err != nil || len(chat) == 0 {
 			return err
@@ -253,6 +278,10 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 	// memory write; a supersede only touches a fact in that same scope. Anything else is dropped.
 	var added, superseded int
 	err = s.run(ctx, agent, func(c *call) error {
+		read := make([]string, 0, len(chat))
+		for _, l := range chat {
+			read = append(read, l.id)
+		}
 		live := map[string]*memoryRow{}
 		liveText := map[string]bool{}
 		for _, f := range facts {
@@ -263,7 +292,7 @@ func (s *Service) captureMemory(ctx context.Context, j *agentJob) (map[string]an
 			if i >= 5 {
 				break
 			}
-			in := RememberIn{Text: a.Text, Until: a.Until, Task: j.Task, Noticed: true}
+			in := RememberIn{Text: a.Text, Until: a.Until, Task: j.Task, Noticed: true, Comments: read}
 			switch strings.ToLower(strings.TrimSpace(a.Scope)) {
 			case "person":
 				if !oneAuthor {

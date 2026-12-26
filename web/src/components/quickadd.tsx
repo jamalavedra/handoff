@@ -192,7 +192,8 @@ const overlay = "absolute inset-0 size-full cursor-pointer appearance-none opaci
 // is added right there; the field stays ready for the next one. Pills set its status, due date and
 // project; @person, #project, "friday" and !1 in the title work as in the dialog. Esc clears it.
 // It stays hidden until N (or a New task button) opens it, and hides again when left empty.
-export function InlineNewTask({ project }: { project?: string }) {
+// due is the date its tasks get when they don't say one.
+export function InlineNewTask({ project, due: dueBy }: { project?: string; due?: string }) {
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
   const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
   const qc = useQueryClient();
@@ -209,7 +210,7 @@ export function InlineNewTask({ project }: { project?: string }) {
 
   const people = members.data?.members.filter((m) => m.status === "active" || m.status === "invited") ?? [];
   const parsed = parseQuickAdd(text, { members: people, projects: projects.data?.projects ?? [] });
-  const final = { project: o.project ?? parsed.project?.id ?? project ?? "", due: o.due ?? parsed.due ?? "" };
+  const final = { project: o.project ?? parsed.project?.id ?? project ?? "", due: o.due ?? parsed.due ?? dueBy ?? "" };
   const projectLabel = projects.data?.projects.find((p) => p.id === final.project)?.name ?? "Inbox";
   const due = final.due ? dueLabel(final.due) : undefined;
   const assignee = parsed.assignee && people.find((m) => m.id === parsed.assignee!.id);

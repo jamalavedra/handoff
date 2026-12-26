@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AtSign, CheckCheck, ShieldQuestion, Sparkles, UserPlus } from "lucide-react";
 import { ago, api, cn, type Notification } from "../lib";
+import { fold, who } from "../inbox";
 import { Avatar, Card, Empty, ErrorText, PageHeader } from "../components/app";
 import { Button } from "@/components/ui/button";
 import { TaskLink } from "../components/tasklink";
@@ -13,7 +14,6 @@ export const useInbox = () => useQuery({ queryKey: ["inbox"], queryFn: () => api
 
 const rowClass = "flex items-start gap-3 px-4 py-3 hover:bg-muted";
 
-const verb = { mention: "mentioned you in", assigned: "assigned you", approval: "needs your approval on", agent_done: "finished" } as const;
 const icon = { mention: AtSign, assigned: UserPlus, approval: ShieldQuestion, agent_done: Sparkles } as const;
 
 export function NotificationsPage() {
@@ -21,7 +21,7 @@ export function NotificationsPage() {
   const invalidate = useInvalidate();
   const readAll = useMutation({ mutationFn: () => api.tool("mark_read", { all: true }), onSuccess: invalidate });
   const readOne = useMutation({ mutationFn: (id: number) => api.tool("mark_read", { ids: [id] }), onSuccess: invalidate });
-  const items = q.data?.notifications;
+  const items = q.data && fold(q.data.notifications);
   return (
     <>
       <PageHeader title="Notifications">
@@ -48,7 +48,8 @@ export function NotificationsPage() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[15px] sm:text-sm">
-                        <span className="font-medium">{n.actor?.name ?? "Someone"}</span> {verb[n.kind]} <span className="font-medium">{n.task_title}</span>
+                        {who(n).map((w, i) => <span key={w.verb}>{i > 0 && ", "}<span className="font-medium">{w.names}</span> {w.verb}</span>)} <span className="font-medium">{n.task_title}</span>
+                        {n.all.length > 1 && <span className="ml-1.5 rounded-full bg-accent px-1.5 text-xs text-muted-foreground tabular-nums">{n.all.length} updates</span>}
                       </span>
                       {n.excerpt && n.kind !== "assigned" && <span className="mt-0.5 block truncate text-sm text-muted-foreground">{n.excerpt}</span>}
                       <span className="mt-0.5 block text-xs text-muted-foreground/70">{ago(n.at)}</span>

@@ -21,23 +21,30 @@ type NotificationOut struct {
 	At        string     `json:"at"`
 }
 
-// notify addresses a notification to one member; nobody is notified about their own actions.
+// notify addresses a notification to one member; nobody is notified about their own actions. Guests
+// have no inbox, and what a guest writes never sets an agent to work.
 func (c *call) notify(to *Member, kind, taskID, text string) error {
-	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" {
+	return c.notifyComment(to, kind, taskID, "", text)
+}
+
+// notifyComment is notify for a message in the task's chat: the notification follows its edits and
+// goes when it's deleted.
+func (c *call) notifyComment(to *Member, kind, taskID, commentID, text string) error {
+	if to == nil || to.ID == c.p.Member.ID || to.Status == "revoked" || to.Status == "removed" || to.Role == roleGuest || (c.p.IsGuest() && to.IsAgent()) {
 		return nil
 	}
-	_, err := c.tx.Exec(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt)
-		VALUES ($1, $2, $3, $4, $5, $6)`, c.p.Org.ID, to.ID, kind, taskID, c.p.Member.ID, excerpt(text))
+	_, err := c.tx.Exec(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, task_id, actor_id, excerpt, comment_id)
+		VALUES ($1, $2, $3, $4, $5, $6, nullif($7, '')::uuid)`, c.p.Org.ID, to.ID, kind, taskID, c.p.Member.ID, excerpt(text), commentID)
 	return err
 }
 
 // notifyDone tells a person that the workspace's agent finished what they asked for. Agents never
 // get it: they don't wait on the agent, and it would reach their webhooks.
-func (c *call) notifyDone(to *Member, taskID, text string) error {
+func (c *call) notifyDone(to *Member, taskID, commentID, text string) error {
 	if to == nil || to.IsAgent() {
 		return nil
 	}
-	return c.notify(to, "agent_done", taskID, firstLine(text))
+	return c.notifyComment(to, "agent_done", taskID, commentID, firstLine(text))
 }
 
 // mentioned finds "@Name" for members, longest name first so "@Legal bot" wins over "@Legal".

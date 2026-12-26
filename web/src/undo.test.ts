@@ -53,3 +53,10 @@ test("the inverse of a task edit is its old values", () => {
   assert.equal(changedText({ body: "Old text", body_mode: "replace", confirm: true }), "Changed text");
   assert.equal(changedText({ title: "a", due: "" }), "Changed title, due");
 });
+
+test("a property goes back to the value it had", () => {
+  const t = { props: { Stage: "Lead", Owner: { id: "m1", name: "Ann", kind: "human" } } } as unknown as Task;
+  const back = inversePatch(t, { props: { Stage: "Won", Owner: null, Call: "2026-10-30" } });
+  assert.deepEqual(back, { props: { Stage: "Lead", Owner: "m1", Call: null } });
+  assert.equal(changedText(back), "Changed Stage, Owner, Call");
+});

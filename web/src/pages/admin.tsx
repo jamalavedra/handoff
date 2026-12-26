@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useMe } from "../main";
+import { useGuests, useUnshare } from "../components/share";
+import { TaskLink } from "../components/tasklink";
 import { SettingsHeader } from "./settings";
 import { Navigate } from "@tanstack/react-router";
 import { useInvalidate } from "./tasks";
@@ -57,6 +59,7 @@ export function AdminPage() {
         ))}
         <div className="px-4"><ErrorText error={change.error} /></div>
       </Card>
+      <GuestList />
       <TriageSettings agents={members.data?.members.filter((m) => m.kind === "agent" && m.status === "active") ?? []} />
       <h2 className="mb-2 text-sm font-medium text-muted-foreground">Workspace</h2>
       <Card className="p-4">
@@ -80,10 +83,35 @@ export function AdminPage() {
   );
 }
 
+// GuestList is everyone from outside, with the task each can open.
+function GuestList() {
+  const guests = useGuests().data?.guests ?? [];
+  const unshare = useUnshare();
+  if (!guests.length) return null;
+  return (
+    <>
+      <h2 className="mb-2 text-sm font-medium text-muted-foreground">Guests</h2>
+      <Card className="mb-8">
+        {guests.map((g) => (
+          <div key={g.task_id + g.member.id} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2.5 text-sm last:border-0">
+            <div className="min-w-40 flex-1">
+              <div className="font-medium">{g.email}</div>
+              <div className="text-xs text-muted-foreground">Can open <TaskLink id={g.task_id} className="underline underline-offset-2 hover:text-foreground">{g.task_title}</TaskLink>, shared by {g.shared_by?.name ?? "someone"}</div>
+            </div>
+            {g.status === "invited" && <Badge>invited</Badge>}
+            <ConfirmButton icon={UserMinus} label="Remove" title={`Stop sharing with ${g.email}?`} pendingLabel="Removing…" description={<>They can't open “{g.task_title}” any more. What they wrote stays.</>} onConfirm={() => unshare.mutateAsync(g)} />
+          </div>
+        ))}
+      </Card>
+    </>
+  );
+}
+
 type Usage = { month: string; input_tokens: number; output_tokens: number; calls: number; background_calls: number };
 type Triage = {
   enabled: boolean; agent?: { id: string; name: string }; base_url?: string; model?: string; has_credential: boolean;
   background_base_url?: string; background_model?: string; background_has_credential?: boolean; monthly_token_cap?: number; usage?: Usage;
+  briefing?: { id: string; run_at?: string; paused: boolean };
 };
 
 // Any OpenAI-compatible endpoint works; these are the common ones, each with a sensible default model.
@@ -180,9 +208,29 @@ function TriageSettings({ agents }: { agents: Member[] }) {
           </div>
           <ErrorText error={save.error || off.error || q.error || test.error || makeAgent.error} />
         </form>
+        {t?.enabled && t.briefing && <Briefing b={t.briefing} />}
         {t?.enabled && <BackgroundSettings t={t} />}
       </Card>
     </>
+  );
+}
+
+// Briefing is the daily briefing that comes with the agent, paused until someone wants it.
+function Briefing({ b }: { b: NonNullable<Triage["briefing"]> }) {
+  const invalidate = useInvalidate();
+  const turn = useMutation({
+    mutationFn: () => api.tool("update_task", { id: b.id, paused: !b.paused }),
+    onSuccess: () => { toast(b.paused ? "Daily briefing is on" : "Daily briefing is paused"); invalidate(); },
+  });
+  return (
+    <div className="mt-6 flex max-w-md flex-wrap items-center gap-3 border-t border-border pt-4 text-sm">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Daily briefing</div>
+        <p className="text-foreground/70">{b.run_at ? `Every day at ${b.run_at}` : "Every day"}: what's due, what's overdue, what agents finished and what waits on you. Change it under Automations.</p>
+        <ErrorText error={turn.error} />
+      </div>
+      <Button type="button" size="sm" variant={b.paused ? "default" : "outline"} disabled={turn.isPending} onClick={() => turn.mutate()} aria-label={`${b.paused ? "Turn on" : "Pause"} the daily briefing`}>{b.paused ? "Turn on" : "Pause"}</Button>
+    </div>
   );
 }
 

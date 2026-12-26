@@ -7,6 +7,7 @@ import { markLocal, remember } from "./feedback";
 import { ErrorText } from "./app";
 import { Markdown } from "./markdown";
 import type { Caret } from "./rich-editor";
+import { useUpload } from "@/hooks/use-files";
 
 // A task reads as one page: its text, then its todos right under it, in the same type.
 
@@ -29,6 +30,7 @@ export function TaskText({ id, body, disabled, onSave }: { id: string; body: str
   const [lost, setLost] = useState(() => { const d = drafts.get(id); return d !== null && d !== body ? d : null; });
   // Just-saved text, shown until the refetched task catches up.
   const [saved, setSaved] = useState<{ text: string; over: string } | null>(null);
+  const { upload } = useUpload({ task: id });
   const view = useRef<HTMLDivElement>(null);
   const shown = saved && saved.over === body ? saved.text : body;
   const edit = (caret: Caret, draft?: string) => { if (!disabled) setEditing({ caret, base: shown, draft }); };
@@ -46,6 +48,7 @@ export function TaskText({ id, body, disabled, onSave }: { id: string; body: str
           changed={body !== editing.base && !(saved && saved.over === body)}
           placeholder="Add details…"
           caret={editing.caret}
+          upload={upload}
           onSave={(md) => { drafts.set(id, md); return onSave(md).then(() => { drafts.drop(id); setLost(null); }); }}
           onSaved={(text) => { setSaved({ text, over: body }); setEditing((e) => e && { ...e, base: text, draft: undefined }); }}
           onLost={(md) => { drafts.set(id, md); setLost(md); }}

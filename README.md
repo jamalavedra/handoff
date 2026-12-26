@@ -11,16 +11,28 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 ## What's in it
 
 **Tasks and notes**
-- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats and dependencies. Finished work is Done; work that won't happen is archived from the ⋯ menu.
-- **Projects** are company-wide or private, with a list and a board. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
-- **Chat** on every task, with @mentions, quote-replies, reactions and voice input.
+- **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats, dependencies and related tasks. Finished work is Done; work that won't happen is archived from the ⋯ menu.
+- **Projects** are company-wide or private, with a list, a board and a table. Give one its own **properties** (select, multi-select, person, date, text, number) to track customers or candidates, and save **views** of it for yourself or everyone; agents read and set the same properties.
+- **Today** lists what's due or overdue for you across projects, and any filtered list can be saved as a page in your sidebar. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
+- **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages.
+- **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents, the workspace’s own included, can list them and read the text ones.
+- **Copy for agent** on a task, note or message copies a short block any connected agent can act on.
+- **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
+- **Your own sidebar**: pin projects on top and sort the rest into sections by dragging or from each row's menu. It follows you to every device, and project pickers use the same order.
+- **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
+- **Presence**: who is looking at a task or note right now, and when others last opened it.
+- A new workspace starts with a note and a few **example tasks**, which clear in one click.
 
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:
   - **triages** every new task: tidies the title, fills in what the text implies (due date, project, labels), splits multi-step work into todos, and does what research it can;
+  - **hands new tasks to the right agent**: each agent has a plain-language "Takes on" text ("Bug reports and anything in Engineering"), and a task nobody owns goes to the one that clearly covers it. A message with several jobs becomes a task for each;
   - **answers in task chats** when mentioned, and **works on tasks handed to it**, ticking todos with a one-line result. When it needs a decision it **hands the task back** to you with tappable answers, and picks it up again when you reply;
-  - **runs automations**: repeating tasks assigned to it, on schedule or with Run now.
+  - can have company: **personas** are agents with their own instructions, avatar and optional model, which answer when @mentioned and take on tasks the same way;
+  - **runs automations**: repeating tasks assigned to it, at a time of day in your timezone or with Run now, and a **daily briefing** you turn on in one tap. Each keeps a **run history**: why it started, its steps, and where and why it stopped.
 - It reads the project's notes as context, and writes a note only when asked.
+- **In a task's chat it uses only what everyone who can open that task can see**, whoever asks; while a guest can read the chat, only that task. For private projects, ask the private assistant (⌘J). The daily briefing follows the same rule, so it leaves private projects out unless you move it into one.
+- A **scheduled run that fails** is tried again, up to three times a day, and its history says why.
 - **Background jobs**, work nobody waits for, run on the server with retries, and can use a separate, cheaper **background model**. A **monthly token cap** pauses them once the workspace's model calls reach it (they resume next month, or when the cap is raised); triage, chat and the assistant keep working. Admin → Triage shows this month's usage.
 - **Its work is visible**: live steps while it works, a trace under each reply ("Looked up Web search · 3 steps"), 👀 → ✅ on the message it answered, and a notification when it's done.
 - **Connections** to remote MCP servers give it tools: a free web search in one click, or your own servers with OAuth sign-in. Read-only tools are on by default; destructive ones can't be switched on.
@@ -37,7 +49,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 
 MCP endpoint: `https://acme.<domain>/mcp` (streamable HTTP). Add it as a custom connector in Claude or ChatGPT and sign in; headless agents send `Authorization: Bearer hnd_...`. Every tool is also `POST /api/tools/<name>` with a JSON body.
 
-`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity`
+`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `edit_comment` · `delete_comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `list_attachments` · `read_attachment` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
 
 Each workspace serves agent docs at `/llms.txt` and `/llms-full.txt`, with its real addresses and a tool reference generated from the live registry. The Agents page has a prompt to paste into any agent that connects it and gets it started.
 
@@ -70,7 +82,7 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 
 | Variable | |
 |---|---|
-| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. |
+| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. |
 | `HANDOFF_BASE_URL` | Public URL, e.g. `https://tasks.example.com`. Workspaces are `https://<slug>.tasks.example.com`. |
 | `HANDOFF_SECRET` | 32+ random characters, the same on every server and kept across restarts; the server won't start without it outside dev mode. |
 | `HANDOFF_SINGLE_ORG`, `HANDOFF_SINGLE_ORG_NAME`, `HANDOFF_ADMIN_EMAIL` | Self-host one workspace directly on `HANDOFF_BASE_URL`. |
@@ -111,4 +123,4 @@ deploy/            Caddyfile
 
 ## License
 
-MIT
+MIT. The web app's HEIC converter, [heic-to](https://github.com/hoppergee/heic-to), is LGPL-3.0 and ships unmodified as a file of its own.
