@@ -291,10 +291,16 @@ func TestBridgeRunStoppedOrCutOff(t *testing.T) {
 	if err := e.s.BridgeFinish(e.ctx, cc, id, core.BridgeResult{Outcome: "done", Body: "All done."}); err != nil || lastBody(e.detail(t, joan, a)) != "All done." {
 		t.Fatalf("late answer: %v", err)
 	}
-	// The bridge restarts: it has nothing in hand, so what it ran is over.
+	// A call from before the run, arriving late, doesn't end it. The bridge restarting does.
 	b := e.create(t, joan, core.NewTask{Title: "b", Assignee: "CC"})[0].ID
 	e.begin(t, cc)
 	e.leave(t, cc)
+	if e.count(t, joan, b, "running") != 1 {
+		t.Fatal("a late call ended the run")
+	}
+	if _, err := e.s.BridgePoll(e.ctx, cc, core.BridgePollIn{Mode: "edit", Fresh: true, Leave: true}); err != nil {
+		t.Fatal(err)
+	}
 	if d := e.detail(t, joan, b); !strings.HasPrefix(lastBody(d), "I was cut off") || d.Task.ClaimedBy != nil || e.count(t, joan, b, "queued") != 0 {
 		t.Fatalf("restart: %q %+v", lastBody(d), d.Task)
 	}

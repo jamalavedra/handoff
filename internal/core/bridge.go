@@ -397,6 +397,7 @@ type BridgePollIn struct {
 	LimitMinutes int      `json:"limit_minutes"`
 	Allowed      []string `json:"allowed"`
 	Run          string   `json:"run"`   // the run it has in hand, if any
+	Fresh        bool     `json:"fresh"` // the bridge just started: whatever it ran before is over
 	Leave        bool     `json:"leave"` // it's stopping: show it as offline right away
 }
 
@@ -432,8 +433,11 @@ func (s *Service) BridgePoll(ctx context.Context, p *Principal, in BridgePollIn)
 			WHERE agent_id = $1 AND id::text = $2 AND state = 'running' AND lease_until > now()`, p.Member.ID, in.Run); err != nil {
 			return err
 		}
-		// Any other run it had is over: the bridge was restarted and doesn't know of it.
-		rows, err := tx.Query(ctx, `SELECT id::text FROM bridge_runs WHERE agent_id = $1 AND id::text <> $2 AND state = 'running'`, p.Member.ID, in.Run)
+		if !in.Fresh {
+			// A run it doesn't name isn't lost: a call given up as one run ended can arrive after the next began.
+			return nil
+		}
+		rows, err := tx.Query(ctx, `SELECT id::text FROM bridge_runs WHERE agent_id = $1 AND state = 'running'`, p.Member.ID)
 		if err != nil {
 			return err
 		}

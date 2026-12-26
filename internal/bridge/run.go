@@ -117,13 +117,14 @@ type job struct {
 func (b *bridge) serve(ctx context.Context, id string) {
 	var cur *job
 	wait := time.Second
-	quiet := false
+	quiet, fresh := false, true
 	for ctx.Err() == nil {
 		a := b.agent(id)
 		if a == nil {
 			break
 		}
 		in := b.report(a)
+		in.Fresh = fresh
 		// A call lost on the way is given up in time to renew the run's lease (90 seconds) with the next.
 		pctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 		var done chan struct{}
@@ -179,7 +180,7 @@ func (b *bridge) serve(ctx context.Context, id string) {
 		if quiet {
 			slog.Info("bridge: back online", "agent", a.Name)
 		}
-		wait, quiet = time.Second, false
+		wait, quiet, fresh = time.Second, false, false
 		if cur != nil && out.Stop {
 			cur.stop(errStopped)
 			<-cur.done
