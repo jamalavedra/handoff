@@ -46,9 +46,9 @@ final class Router: ObservableObject {
     var top: Route? { paths[tab]?.last }
     var project: String? { if case .project(let id)? = top { id } else { nil } }
 
-    // Like the web on a phone, an open task or note has the whole screen, without the floating bars.
+    // Like the web on a phone, an open task or note has the whole screen, without the floating bars. Search needs the room for its keyboard.
     var showsBars: Bool {
-        switch top { case .task, .note: false; default: true }
+        switch top { case .task, .note, .search: false; default: true }
     }
 
     func open(_ r: Route) {
