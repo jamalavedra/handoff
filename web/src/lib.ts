@@ -77,6 +77,8 @@ export type Task = {
   run_at?: string;
   timezone?: string;
   paused?: boolean;
+  // An automation whose maker has left: it doesn't run until someone takes it over.
+  orphaned?: boolean;
   external_id?: string;
   // Its steps, in order (only from get_task), and how far along they are (in lists too).
   todos?: Todo[];
@@ -164,11 +166,14 @@ export type Me = {
   apex?: boolean;
   base_host?: string;
   signup?: boolean;
-  org?: { id?: string; name: string; slug: string; custom_domain?: string; allowed_email_domain?: string };
+  org?: { id?: string; name: string; slug: string; custom_domain?: string };
   member: { id: string; name: string; email: string; role: string; timezone?: string } | null;
   mcp_url?: string;
   base_url?: string;
   google?: boolean;
+  // The company's own sign-in is set up here, and members have to use it.
+  company_sign_in?: boolean;
+  company_required?: boolean;
 };
 
 export function ago(iso?: string) {

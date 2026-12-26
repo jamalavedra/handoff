@@ -11,6 +11,7 @@ const verbs: Record<string, string> = {
   api_key_created: "created an API key", api_key_revoked: "revoked an API key", project_created: "created a project",
   triaged: "triaged", triage_failed: "couldn't triage", repeat_ended: "ended the repeating series of", run_now: "ran",
   member_invited: "invited someone", member_changed: "changed a member", org_changed: "changed workspace settings", project_changed: "changed a project",
+  sign_in_changed: "changed how people sign in", agent_handed_over: "handed over an agent", automation_handed_over: "handed over", automation_taken_over: "took over",
   related: "linked a related task to", unrelated: "unlinked a related task from",
   shared: "shared", unshared: "stopped sharing",
   todos_added: "added todos to", todo_updated: "changed a todo on", todo_removed: "removed a todo from",
@@ -98,6 +99,9 @@ export function eventDetail(e: Event, names?: Names): string {
     case "triaged": return ((d.changed as string[] | undefined) ?? []).join(", ");
     case "triage_failed": return String(d.error ?? "");
     case "linked": case "unlinked": return `waits on ${d.blocker}`;
+    case "automation_handed_over": return `from ${d.from} to ${d.to}`;
+    case "automation_taken_over": return `from ${d.from}`;
+    case "agent_handed_over": return `${d.name} to ${d.to}`;
     case "file_added": case "file_removed": return String(d.file ?? "");
     case "persona_set": case "persona_removed": return String(d.name ?? "");
     case "agent_takes_on_changed": return [d.name, d.takes_on || "nothing"].join(": ");

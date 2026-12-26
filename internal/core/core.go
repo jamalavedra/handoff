@@ -57,12 +57,11 @@ func IsCode(err error, code string) bool {
 }
 
 type Org struct {
-	ID                 string `json:"id"`
-	Slug               string `json:"slug"`
-	Name               string `json:"name"`
-	IDPrefix           string `json:"id_prefix"`
-	CustomDomain       string `json:"custom_domain,omitempty"`
-	AllowedEmailDomain string `json:"allowed_email_domain,omitempty"`
+	ID           string `json:"id"`
+	Slug         string `json:"slug"`
+	Name         string `json:"name"`
+	IDPrefix     string `json:"id_prefix"`
+	CustomDomain string `json:"custom_domain,omitempty"`
 }
 
 type Permissions struct {
@@ -168,6 +167,8 @@ type Service struct {
 	OutboundHTTP *http.Client
 	// SendMail sends an email; nil sends none.
 	SendMail func(to, subject, body string, headers ...string) error
+	// LookupTXT, when set, replaces DNS (tests).
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	// OnProgress, when set, also gets every progress payload the agent publishes (tests).
 	OnProgress func(payload []byte)
 	triageJobs chan triageJob

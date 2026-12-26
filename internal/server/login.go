@@ -100,12 +100,22 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=expired", http.StatusSeeOther)
 		return
 	}
-	m, err := s.Svc.MemberForLogin(r.Context(), org, lt.Email, lt.Name)
+	// Asked again now: the link may be from before company sign-in was required.
+	err = s.Svc.CanSignIn(r.Context(), org, lt.Email)
+	var m *core.Member
+	if err == nil {
+		m, err = s.Svc.MemberForLogin(r.Context(), org, lt.Email, lt.Name)
+	}
 	if err != nil {
-		http.Redirect(w, r, "/login?error=denied", http.StatusSeeOther)
+		http.Redirect(w, r, "/login?error="+loginError(err, "denied"), http.StatusSeeOther)
 		return
 	}
-	tok, err := s.Auth.CreateSession(r.Context(), org.ID, m.ID)
+	s.signIn(w, r, m, false, lt.Next)
+}
+
+// signIn starts a session and goes on to next.
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request, m *core.Member, company bool, next string) {
+	tok, err := s.Auth.CreateSession(r.Context(), orgFrom(r).ID, m.ID, company)
 	if err != nil {
 		slog.Error("create session", "err", err)
 		http.Error(w, "internal error", 500)
@@ -113,7 +123,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: s.Cfg.Secure(),
 		SameSite: http.SameSiteLaxMode, MaxAge: int(auth.SessionTTL.Seconds())})
-	http.Redirect(w, r, safeNext(lt.Next), http.StatusSeeOther)
+	http.Redirect(w, r, safeNext(next), http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -213,8 +223,9 @@ func (s *Server) googleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("couldn't read your Google account", err)
 		return
 	}
-	if _, err := s.Svc.MemberForLogin(r.Context(), org, email, name); err != nil {
-		http.Redirect(w, r, s.Cfg.OrgURL(org.Slug)+"/login?error=denied", http.StatusSeeOther)
+	// Whether they join, or ask to, is decided once they're back at the workspace (verify).
+	if err := s.Svc.CanSignIn(r.Context(), org, email); err != nil {
+		http.Redirect(w, r, s.Svc.OrgURL(org)+"/login?error=denied", http.StatusSeeOther)
 		return
 	}
 	tok, err := s.Auth.CreateLoginToken(r.Context(), org.ID, email, name, parts[1], false)

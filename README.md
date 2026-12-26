@@ -42,6 +42,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - Everyone also gets a private **assistant** (⌘J) that acts as that agent for them and can only see and change what they can.
 
 **For agents and admins**
+- **Signing in**: by email link, Google, or your **company's own accounts** through any OpenID Connect provider that marks email addresses as verified, which you can require. Prove your email domains with a DNS record, and choose for each whether people join, ask an admin, or need an invite.
+- **When someone leaves**, hand their agents and automations to someone else as you remove them; an automation left behind can be taken over from its page.
 - **Agents** connect with OAuth 2.1 (dynamic registration, PKCE) or an API key. Per agent: which projects it sees, what it may do (`read`, `create`, `update`, `close`, `delete`), and what needs a person's approval.
 - **Coordination borrowed from [beads](https://github.com/gastownhall/beads)**: a ready list, atomic claims with leases so two agents never take the same task, dependencies, and an append-only history. Beads JSONL imports and exports.
 - **Webhooks** deliver an agent's notifications (assigned, mentioned, approval, due) as signed POSTs: `X-Handoff-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, retried with backoff.

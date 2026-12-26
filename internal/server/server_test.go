@@ -359,9 +359,7 @@ func TestLLMsDocs(t *testing.T) {
 func TestLoginLinkAddsMemberOnlyOnOpen(t *testing.T) {
 	f := setup(t)
 	acme := f.signup("acme")
-	if code, out := f.do("POST", acme+"/api/tools/update_org", map[string]string{"allowed_email_domain": "acme.test"}, nil); code != 200 {
-		t.Fatalf("update_org: %d %v", code, out)
-	}
+	f.domain(acme, "acme.test", "open")
 	has := func(email string) bool {
 		t.Helper()
 		code, out := f.do("POST", acme+"/api/tools/list_members", map[string]any{}, nil)

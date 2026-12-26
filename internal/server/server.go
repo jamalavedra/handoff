@@ -89,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("GET /unsubscribe", s.unsubscribePage)
 	org.HandleFunc("POST /unsubscribe", s.unsubscribe)
 	org.HandleFunc("GET /auth/google", s.googleStart)
+	org.HandleFunc("GET /auth/company", s.companyStart)
+	org.HandleFunc("GET /auth/company/callback", s.companyCallback)
 	org.HandleFunc("POST /api/logout", s.logout)
 	org.HandleFunc("GET /api/me", s.me)
 	org.HandleFunc("POST /api/tools/{name}", s.callTool)
@@ -344,6 +346,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		"google":   s.Cfg.GoogleClientID != "",
 		"base_url": s.Cfg.URLForHost(r.Host),
 	}
+	company, required, err := s.Svc.SignInOptions(r.Context(), org)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	base["company_sign_in"], base["company_required"] = company, required
 	p, err := s.sessionPrincipal(r)
 	if err != nil {
 		base["member"] = nil

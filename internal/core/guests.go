@@ -132,8 +132,12 @@ func (s *Service) ShareTask(ctx context.Context, p *Principal, in ShareTaskIn) (
 				m = x
 			}
 		}
+		joining, err := domainJoining(c.ctx, c.tx, email)
+		if err != nil {
+			return err
+		}
 		switch {
-		case m == nil && domain == p.Org.AllowedEmailDomain:
+		case m == nil && joining == "open":
 			return errf(ErrInvalid, "anyone at %s can join the workspace; send them the task's link instead", domain)
 		case m != nil && m.Status == "revoked" && m.Role != roleGuest && !p.IsAdmin():
 			return errf(ErrForbidden, "%s was removed from the workspace; ask an admin to share this with them", email)

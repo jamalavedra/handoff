@@ -275,7 +275,7 @@ func TestWhoCanShare(t *testing.T) {
 	if m, err := e.s.Invite(e.ctx, joan, core.InviteIn{Email: "gil@out.test"}); err != nil || m.Role != "member" {
 		t.Errorf("promoted: %+v %v", m, err)
 	}
-	joan.Org.AllowedEmailDomain = "acme.test"
+	e.domain(t, joan, "acme.test", "open")
 	share(joan, open, "new@acme.test", core.ErrInvalid)
 }
 

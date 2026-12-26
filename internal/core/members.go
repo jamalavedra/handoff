@@ -29,6 +29,7 @@ type MemberOut struct {
 	Hosted      bool         `json:"hosted,omitempty" jsonschema:"Handoff runs this agent itself: the workspace's agent, or one with its own instructions"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
 	CreatedAt   string       `json:"created_at"`
+	Handed      *HandedOut   `json:"handed,omitempty" jsonschema:"what went to someone else when this person was removed"`
 }
 
 func (c *call) memberOut(m *Member) MemberOut {
@@ -491,6 +492,7 @@ type UpdateMemberIn struct {
 	ID     string `json:"id"`
 	Role   string `json:"role,omitempty"`
 	Remove bool   `json:"remove,omitempty"`
+	HandTo string `json:"hand_to,omitempty" jsonschema:"with remove: the id of the person who gets their agents and automations; without it, both stop"`
 }
 
 func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMemberIn) (MemberOut, error) {
@@ -529,6 +531,7 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 				m.Role = "admin"
 			}
 		}
+		var handed *HandedOut
 		lastAdmin := m.Role == "admin" && admins <= 1
 		if in.Role != "" {
 			if in.Role != "member" && in.Role != "admin" {
@@ -544,6 +547,12 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 		if in.Remove {
 			if lastAdmin {
 				return errf(ErrInvalid, "the workspace needs at least one admin")
+			}
+			if in.HandTo != "" {
+				var err error
+				if handed, err = c.handOver(m, in.HandTo); err != nil {
+					return err
+				}
 			}
 			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET status = 'revoked' WHERE id = $1`, m.ID); err != nil {
 				return err
@@ -569,15 +578,15 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 			return err
 		}
 		out = c.memberOut(m)
+		out.Handed = handed
 		return nil
 	})
 	return out, err
 }
 
 type UpdateOrgIn struct {
-	Name               string  `json:"name,omitempty"`
-	CustomDomain       *string `json:"custom_domain,omitempty"`
-	AllowedEmailDomain *string `json:"allowed_email_domain,omitempty" jsonschema:"anyone with this email domain may join"`
+	Name         string  `json:"name,omitempty"`
+	CustomDomain *string `json:"custom_domain,omitempty"`
 }
 
 func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (Org, error) {
@@ -607,16 +616,6 @@ func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (
 				return err
 			}
 		}
-		if in.AllowedEmailDomain != nil {
-			d := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(*in.AllowedEmailDomain)), "@")
-			var v *string
-			if d != "" {
-				v = &d
-			}
-			if _, err := c.tx.Exec(c.ctx, `UPDATE orgs SET allowed_email_domain = $2 WHERE id = $1`, p.Org.ID, v); err != nil {
-				return err
-			}
-		}
 		if err := c.event("", "org_changed", nil); err != nil {
 			return err
 		}
@@ -630,11 +629,11 @@ func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (
 	return out, err
 }
 
-const orgCols = `id, slug, name, id_prefix, coalesce(custom_domain, ''), coalesce(allowed_email_domain, '')`
+const orgCols = `id, slug, name, id_prefix, coalesce(custom_domain, '')`
 
 func scanOrg(row pgx.Row) (*Org, error) {
 	o := &Org{}
-	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.IDPrefix, &o.CustomDomain, &o.AllowedEmailDomain)
+	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.IDPrefix, &o.CustomDomain)
 }
 
 // ---- API keys ----

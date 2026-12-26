@@ -21,13 +21,27 @@ function DevLink({ link }: { link?: string }) {
   );
 }
 
+const loginErrors: Record<string, string> = {
+  expired: "That link expired or was already used. Ask for a new one.",
+  denied: "That account isn't a member of this workspace.",
+  company: "Your company's sign-in didn't work. Try again, or ask an admin to check it.",
+};
+
 export function LoginPage() {
   const me = useMe();
   const params = new URLSearchParams(window.location.search);
   const next = safeNext(params.get("next"));
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState<{ dev_link?: string } | null>(null);
-  const [error, setError] = useState<unknown>(params.get("error") === "expired" ? "That link expired or was already used. Ask for a new one." : params.get("error") === "denied" ? "That account isn't a member of this workspace." : null);
+  const [error, setError] = useState<unknown>(loginErrors[params.get("error") ?? ""] ?? null);
+  // Where the company's sign-in is required, email is only for admins and guests, a click away.
+  const [byEmail, setByEmail] = useState(false);
+  const company = me.data?.company_sign_in && (
+    <Button type="button" variant={me.data.company_required ? "default" : "outline"} onClick={() => (window.location.href = `/auth/company?next=${encodeURIComponent(next)}`)}>
+      Continue with your company account
+    </Button>
+  );
+  const asked = params.get("error") === "asked";
   useEffect(() => {
     if (me.data?.member) window.location.replace(next);
   }, [me.data, next]);
@@ -44,7 +58,14 @@ export function LoginPage() {
     <Centered>
       <h1 className="text-lg font-semibold">Sign in to {me.data?.org?.name}</h1>
       <p className="mb-4 text-sm text-muted-foreground">Handoff · {window.location.host}</p>
-      {sent ? (
+      {asked && !sent && <p className="mb-4 rounded-lg bg-muted px-3 py-2 text-sm">We asked an admin to let you in. You get an email when they do; then sign in here.</p>}
+      {me.data?.company_required && !byEmail ? (
+        <div className="flex flex-col gap-3">
+          {company}
+          <button type="button" onClick={() => setByEmail(true)} className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Admins and guests: sign in by email</button>
+          <ErrorText error={error} />
+        </div>
+      ) : sent ? (
         <>
           <p className="text-sm">If <b>{email}</b> is a member, a sign-in link is on its way.</p>
           <DevLink link={sent.dev_link} />
@@ -53,6 +74,7 @@ export function LoginPage() {
         <form onSubmit={submit} className="flex flex-col gap-3">
           <Input type="email" required placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus aria-label="Email" />
           <Button type="submit">Email me a link</Button>
+          {company}
           {me.data?.google && (
             <Button type="button" variant="outline" onClick={() => (window.location.href = `/auth/google?next=${encodeURIComponent(next)}`)}>
               Continue with Google

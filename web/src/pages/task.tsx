@@ -8,6 +8,7 @@ import { TaskText, Todos } from "../components/todos";
 import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RelatedTasks } from "../components/related";
+import { TakeOver } from "../components/leaving";
 import { FollowButton } from "../components/follow";
 import { Presence } from "../components/presence";
 import { ShareDialog, SharedWith } from "../components/share";
@@ -351,6 +352,7 @@ function TaskView({ id }: { id: string }) {
           <span className="min-w-0 flex-1">{t.waiting_on.id === meId ? "Your input is needed to go on" : `Waiting on ${t.waiting_on.name}`}: answer in the chat</span>
         </button>
       )}
+      <TakeOver t={t} />
       <PendingApprovals id={t.id} />
       <ErrorText error={err} />
 

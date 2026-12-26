@@ -64,6 +64,7 @@ type TaskOut struct {
 	RunAt          string        `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date"`
 	Timezone       string        `json:"timezone,omitempty" jsonschema:"the timezone run_at is in"`
 	Paused         bool          `json:"paused,omitempty" jsonschema:"a repeating task that doesn't start on its own for now"`
+	Orphaned       bool          `json:"orphaned,omitempty" jsonschema:"an automation whose maker has left: it doesn't run until a person takes it over"`
 	WaitingOn      *MemberRef    `json:"waiting_on,omitempty" jsonschema:"the person the workspace's agent handed this back to for their input"`
 	Todos          []TodoOut     `json:"todos,omitempty" jsonschema:"the task's steps, in order (get_task)"`
 	TodoProgress   *TodoProgress `json:"todo_progress,omitempty" jsonschema:"how many todos are done, when it has any"`
@@ -158,7 +159,7 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 		CreatedBy: c.ref(r.CreatedBy), OnBehalfOf: c.ref(r.OnBehalfOf), CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.Updated),
 		ClosedAt: ts(r.ClosedAt), CloseReason: r.CloseReason, DeletedAt: ts(r.DeletedAt),
 		BlockedBy: nonNil(r.BlockedBy), Blocks: nonNil(r.Blocks), Unseen: r.Unseen,
-		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
+		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, Orphaned: c.orphaned(r), WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
 		URL: c.s.Cfg.OrgURL(c.p.Org.Slug) + "/tasks/" + r.ID,
 	}
 	if p := c.projects[r.ProjectID]; p != nil {

@@ -191,7 +191,7 @@ func (s *Service) pauseOrphan(ctx context.Context, j replyJob, task, agent, trig
 	}
 	if paused {
 		s.startRun(ctx, j, task, agent, trigger)
-		s.endRun(ctx, j, task, stopClaimFailed, "Paused: the person who set this up has left. Make a new automation to go on.", nil, "")
+		s.endRun(ctx, j, task, stopClaimFailed, "Paused: the person who set this up has left. Take it over to go on.", nil, "")
 	}
 }
 
