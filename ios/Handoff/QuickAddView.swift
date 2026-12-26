@@ -20,7 +20,7 @@ struct QuickAddView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             TextField("Fix the redirect loop tomorrow @marta #Sales !1", text: $text, axis: .vertical)
-                .font(.body).lineLimit(1...4).focused($focused).submitLabel(.done)
+                .font(.body).lineLimit(1...4).focused($focused).submitLabel(.done).autocorrectionDisabled()
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .background(Color.hAccent, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel("New task")

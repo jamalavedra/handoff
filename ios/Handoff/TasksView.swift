@@ -57,22 +57,26 @@ struct TaskRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             if t.unseen == true { Circle().fill(Color.hUnseen).frame(width: 8, height: 8).accessibilityLabel("Changed") }
-                            Text(t.title).font(.subheadline.weight(.medium)).lineLimit(compact ? 3 : 1).strikethrough(t.closed)
+                            Text(t.title).font(.subheadline.weight(.medium)).lineLimit(compact ? 3 : 2).strikethrough(t.closed)
                                 .foregroundStyle(t.closed ? Color.hMutedFg : Color.hFg).multilineTextAlignment(.leading)
                             if t.priority <= 1 {
                                 Image(systemName: "flag.fill").font(.caption2).foregroundStyle(t.priority == 0 ? Color.hDestructive : .orange)
                                     .accessibilityLabel(priorityLabels[max(t.priority, 0)])
                             }
                         }
-                        if let note = t.agent_note, !note.isEmpty, !t.closed {
-                            Text("\(Image(systemName: "sparkles")) \(snippet(note))").font(.footnote).lineLimit(1).foregroundStyle(Color.hMutedFg)
+                        // Who it waits on, or who's on it, sits under the title, which needs the width.
+                        HStack(spacing: 6) {
+                            who
+                            if let note = t.agent_note, !note.isEmpty, !t.closed {
+                                Text("\(Image(systemName: "sparkles")) \(snippet(note))").font(.footnote).lineLimit(1).foregroundStyle(Color.hMutedFg)
+                            }
                         }
                         if compact { HStack(spacing: 6) { cluster } }
                     }
                     Spacer(minLength: 4)
                     if !compact { cluster }
                 }
-                .frame(minHeight: 56).contentShape(Rectangle())
+                .padding(.vertical, compact ? 0 : 8).frame(minHeight: 56).contentShape(Rectangle())
             }
             .accessibilityElement(children: .combine)
         }
@@ -82,7 +86,7 @@ struct TaskRow: View {
         .overlay { if t.agentWorking { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hViolet.opacity(0.45), lineWidth: 1.25) } }
     }
 
-    @ViewBuilder private var cluster: some View {
+    @ViewBuilder private var who: some View {
         if let w = t.waiting_on, !t.closed {
             Text(w.id == session.meID ? "Needs you" : "Needs \(first(w.name))")
                 .font(.caption.weight(.medium)).lineLimit(1).fixedSize().foregroundStyle(Color.hAmberFg)
@@ -95,6 +99,9 @@ struct TaskRow: View {
             .font(.caption.weight(.medium)).lineLimit(1).fixedSize().foregroundStyle(Color.hFg.opacity(0.8))
             .padding(.horizontal, 8).padding(.vertical, 3).background(Color.hAccent, in: Capsule())
         }
+    }
+
+    @ViewBuilder private var cluster: some View {
         if let a = t.assignee, a.id != session.meID, a.id != t.claimed_by?.id { Avatar(member: a).accessibilityLabel(a.name) }
         if t.repeat != nil, !t.closed { Image(systemName: "repeat").font(.caption).foregroundStyle(Color.hMutedFg).accessibilityLabel("Repeats") }
         if let p = t.todo_progress, p.total > 0 {

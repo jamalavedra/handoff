@@ -10,7 +10,6 @@ final class AppUITests: XCTestCase {
         server = try StubServer()
         app = XCUIApplication()
         app.launchArguments = ["-reset", "-workspaceHost", "localhost:\(server.port)", "-taskScope", "today"]
-        XCUIDevice.shared.appearance = .light
     }
     override func tearDown() async throws {
         if let run = testRun, run.failureCount > 0 { shot("failed \(name)") }
@@ -30,7 +29,11 @@ final class AppUITests: XCTestCase {
     private func element(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
     private func button(_ s: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
     private func see(_ e: XCUIElement, _ line: UInt = #line) { XCTAssertTrue(e.waitForExistence(timeout: 15), "missing: \(e)", line: line) }
-    private func tap(_ e: XCUIElement, _ line: UInt = #line) { see(e, line); e.tap() }
+    private func tap(_ e: XCUIElement, _ line: UInt = #line) {
+        see(e, line)
+        RunLoop.current.run(until: .now + 0.4) // a menu or a sheet still sliding in takes no taps
+        e.tap()
+    }
     private func eventually(_ what: String, _ line: UInt = #line, _ ok: () -> Bool) {
         for _ in 0..<60 { if ok() { return }; RunLoop.current.run(until: .now + 0.25) }
         XCTFail("never: \(what)", line: line)
@@ -194,11 +197,50 @@ final class AppUITests: XCTestCase {
         see(app.buttons["open-chat"])
     }
 
+    func testSharingIntoHandoff() {
+        signIn()
+        openTask()
+        tap(app.buttons["More actions"])
+        tap(app.buttons["Share link"])
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        see(sheet)
+        let us = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Handoff' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+        tap(us)
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'New task' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue)).firstMatch
+        tap(field)
+        field.typeText("Read this #launch")
+        shot("share sheet")
+        tap(app.buttons["Add"])
+        eventually("the shared page is a task") { server.called("create_tasks").count == 1 }
+        let sent = (server.called("create_tasks")[0]["tasks"] as? [[String: Any]])?.first
+        XCTAssertEqual(sent?["project"] as? String, "p1")
+        XCTAssertTrue((sent?["body"] as? String)?.contains("/tasks/acme-1") == true)
+    }
+
+    func testTheWidgetShowsToday() {
+        signIn()
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        see(home.icons.firstMatch)
+        home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.5)
+        tap(home.buttons["Edit"].firstMatch)
+        tap(home.buttons["Add Widget"].firstMatch)
+        tap(home.searchFields.firstMatch)
+        home.typeText("Handoff")
+        shot("widget search")
+        tap(home.collectionViews.cells.matching(NSPredicate(format: "label CONTAINS 'Handoff'")).firstMatch)
+        shot("widget gallery")
+        tap(home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch)
+        RunLoop.current.run(until: .now + 3)
+        shot("widget placed")
+        XCTAssertTrue(home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Reply to the press questions'")).firstMatch.waitForExistence(timeout: 20))
+    }
+
     func testEveryScreenInLight() { everyScreen("light") }
     func testEveryScreenInDark() { everyScreen("dark") }
 
     private func everyScreen(_ look: String) {
-        XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
+        app.launchArguments += ["-appearance", look]
         signIn()
         shot("\(look) 1 today")
         openTask()
@@ -258,7 +300,7 @@ final class AppUITests: XCTestCase {
         tap(app.buttons["Done"])
 
         tap(app.buttons["New task"])
-        app.typeText("Send contract tomorrow @leo #Launch !1")
+        app.typeText("Send contract tomorrow @Leo Park #Launch !1")
         see(text("Tomorrow"))
         shot("\(look) quick add")
     }

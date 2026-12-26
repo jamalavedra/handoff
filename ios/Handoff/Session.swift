@@ -75,7 +75,7 @@ final class Session: ObservableObject {
             guard m.member != nil else { return signOut(serverCall: false) } // the session is over
             me = m
             signedIn = true
-            offline = false
+            reached(true)
             Cache.write(m, "me")
             saved?.save()
         } catch { _ = explain(error) }
@@ -103,6 +103,9 @@ final class Session: ObservableObject {
         WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) {}
     }
 
+    // reached notes whether the server answers. Publishing only real changes keeps an open menu from being redrawn under a finger.
+    fileprivate func reached(_ yes: Bool) { if offline == yes { offline = !yes } }
+
     // ---- while the app is open ----
 
     func start() {
@@ -127,21 +130,26 @@ final class Session: ObservableObject {
     private func listen() async {
         var lost = false
         while !Job<Never, Never>.isCancelled {
+            var connected = false
             if let c = client, let req = try? c.urlRequest("GET", "/api/live", timeout: 60) {
                 do {
                     let (bytes, res) = try await URLSession.shared.bytes(for: req)
                     let code = (res as? HTTPURLResponse)?.statusCode ?? -1
                     guard code == 200 else { throw APIError(status: code, message: "live updates: \(code)") }
-                    offline = false
+                    connected = true
+                    reached(true)
                     await flush()
                     if lost { changed() }
                     for try await line in bytes.lines where line.hasPrefix("data:") {
                         if let m = try? JSONDecoder().decode(LiveMessage.self, from: Data(line.dropFirst(5).utf8)) { hear(m) }
                     }
-                } catch { _ = explain(error) }
+                } catch {
+                    // A stream that ends says nothing about the connection; failing to open one does.
+                    if !connected { _ = explain(error) }
+                }
             }
             lost = true
-            trails = [:]
+            if !trails.isEmpty { trails = [:] }
             try? await Job.sleep(for: .seconds(3))
         }
     }
@@ -169,9 +177,9 @@ final class Session: ObservableObject {
         async let mail = try? c.tool("inbox", ["limit": 200]) as InboxOut
         let got = await (members: members, list: list, mail: mail)
         guard client?.cookie == c.cookie else { return } // signed out meanwhile
-        if let m = got.members { Cache.write(m, "list_members"); people = Handoff.people(m) }
-        if let p = got.list { Cache.write(p, "list_projects"); projects = p.projects }
-        if let i = got.mail { Cache.write(i, "inbox"); inbox = i } else if inbox.notifications.isEmpty { inbox = Cache.read("inbox") ?? inbox }
+        if let m = got.members { Cache.write(m, "list_members"); if people != Handoff.people(m) { people = Handoff.people(m) } }
+        if let p = got.list { Cache.write(p, "list_projects"); if projects != p.projects { projects = p.projects } }
+        if let i = got.mail { Cache.write(i, "inbox"); if inbox != i { inbox = i } } else if inbox.notifications.isEmpty { inbox = Cache.read("inbox") ?? inbox }
     }
 
     // ---- tasks written here ----
@@ -203,7 +211,7 @@ final class Session: ObservableObject {
             if e.unauthorized { signOut(serverCall: false); return nil }
             return e.message
         }
-        if error is URLError { offline = true; return "Can't reach \(client?.base.host ?? "the server"). Check your connection." }
+        if error is URLError { reached(false); return "Can't reach \(client?.base.host ?? "the server"). Check your connection." }
         return error.localizedDescription
     }
 
@@ -213,7 +221,7 @@ final class Session: ObservableObject {
         guard let c = client else { return nil }
         do {
             let out = try await op(c)
-            offline = false
+            reached(true)
             changed()
             return out
         } catch {
@@ -270,6 +278,13 @@ final class Loader<T: Codable>: ObservableObject {
     @Published private(set) var error: String?
     private var key = "", turn = 0
 
+    private func same(_ a: T?, _ b: T) -> Bool {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        guard let a, let x = try? e.encode(a), let y = try? e.encode(b) else { return false }
+        return x == y
+    }
+
     func load(_ session: Session, _ key: String, _ fetch: (Client) async throws -> T) async {
         guard let c = session.client else { return }
         if key != self.key { self.key = key; value = Cache.read(key) }
@@ -279,14 +294,16 @@ final class Loader<T: Codable>: ObservableObject {
             let v = try await fetch(c)
             // A newer read is on its way, or someone signed out while this one was: it's not theirs to keep.
             guard mine == turn, session.client?.cookie == c.cookie else { return }
-            value = v
-            error = nil
-            Cache.write(v, key)
+            session.reached(true)
+            if error != nil { error = nil }
+            // The same answer again changes nothing on screen.
+            if value == nil || !same(value, v) { value = v; Cache.write(v, key) }
         } catch {
             guard mine == turn else { return }
             // The banner says it's offline; what was there stays.
             let text = session.explain(error)
-            self.error = error is URLError && value != nil ? nil : text ?? self.error
+            let shown = error is URLError && value != nil ? nil : text ?? self.error
+            if shown != self.error { self.error = shown }
         }
     }
 }

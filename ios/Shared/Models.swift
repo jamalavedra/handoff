@@ -183,7 +183,7 @@ struct Notification: Codable, Identifiable, Equatable {
     var read: Bool
     var at: String
 }
-struct InboxOut: Codable { var notifications: [Notification]; var unread: Int }
+struct InboxOut: Codable, Equatable { var notifications: [Notification]; var unread: Int }
 
 struct Run: Codable, Identifiable {
     var id: String

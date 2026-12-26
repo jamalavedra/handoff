@@ -230,6 +230,7 @@ struct Board: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.viewAligned)
+        .contentMargins(.horizontal, 12, for: .scrollContent).padding(.horizontal, -12) // columns run off the screen's edge, not the page's
     }
 
     private func move(_ t: Task, _ to: TaskGroup) {
