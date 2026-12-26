@@ -21,6 +21,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
 - **Your own sidebar**: pin projects on top and sort the rest into sections by dragging or from each row's menu. It follows you to every device, and project pickers use the same order.
 - **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
+- **iPhone app** (`ios/`): the same tasks, chats, projects, notes and assistant, with offline capture, a Today widget, a share sheet and Siri.
 - **Presence**: who is looking at a task or note right now, and when others last opened it.
 - A new workspace starts with a note and a few **example tasks**, which clear in one click.
 - **Push notifications** on the phone apps for what is meant for you: a mention, a task given to you, an agent that needs your answer or approval, or finished what you asked. Choose the kinds and your quiet hours; nothing is sent while you have the task open.

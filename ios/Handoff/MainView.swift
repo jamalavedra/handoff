@@ -1,306 +1,224 @@
 import SwiftUI
 
-// Signed-in shell: page content + the web's floating bottom tab bar.
+// Signed-in shell: a navigation stack per tab under the web's floating bottom tab bar.
 struct MainView: View {
     @EnvironmentObject var session: Session
-    @State private var tab = Tab.tasks
-    @State private var unread = 0
-    @State private var showAdd = false
-    @State private var showMore = false
-    @State private var tasksReload = 0
-
-    enum Tab { case tasks, inbox, projects }
+    @EnvironmentObject var router: Router
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Each tab gets its own navigation stack — switching tabs goes to that
-            // tab's root, like the web's separate routes.
-            switch tab {
-            case .tasks: tabStack(TasksView().id(tasksReload))
-            case .inbox: tabStack(InboxView(unread: $unread))
-            case .projects: tabStack(ProjectsView())
+        NavigationStack(path: Binding { router.paths[router.tab] ?? [] } set: { router.paths[router.tab] = $0 }) {
+            Group {
+                switch router.tab {
+                case .tasks: TasksView()
+                case .inbox: InboxView()
+                case .projects: ProjectsView()
+                }
             }
-            tabBar
+            .navigationDestination(for: Route.self) { r in
+                switch r {
+                case .task(let id): TaskDetailView(id: id).id(id)
+                case .project(let id): ProjectView(id: id).id(id)
+                case .note(let id): NoteView(id: id).id(id)
+                case .search: SearchView()
+                case .automations: AutomationsView()
+                case .assistant, .today, .add: EmptyView() // these open as sheets or tabs
+                }
+            }
+        }
+        .id(router.tab)
+        .overlay(alignment: .bottom) {
+            if router.showsBars { bars.ignoresSafeArea(.keyboard) }
+        }
+        .sheet(item: $router.sheet) { s in
+            switch s {
+            case .add: QuickAddView(project: session.project(router.project)).presentationDetents([.height(280), .medium])
+            case .assistant: AssistantView()
+            case .more: MoreView()
+            }
+        }
+        .task(id: session.version) { await session.loadShared() }
+        .onChange(of: session.inbox.unread, initial: true) { UNUserNotificationCenter.current().setBadgeCount(session.inbox.unread) }
+    }
+
+    private var bars: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            Button { router.sheet = .assistant } label: {
+                Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(Color.hViolet)
+                    .frame(width: 48, height: 48).background(Color.hCard, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.hBorder, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+            }
+            .accessibilityLabel("Assistant")
+            .padding(.trailing, 4)
+            HStack(spacing: 4) {
+                item(.tasks, "checklist", "Tasks")
+                item(.inbox, "bell", "Inbox", badge: session.inbox.unread)
+                item(.projects, "folder", "Projects")
+                Button { router.sheet = .more } label: { label("ellipsis", "More", active: false) }
+            }
+            .padding(5)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hBorder, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        }
+        .buttonStyle(.whole)
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // four labels have to fit side by side
+    }
+
+    private func item(_ t: Router.Tab, _ icon: String, _ name: String, badge: Int = 0) -> some View {
+        Button {
+            if router.tab == t { router.paths[t] = [] } else { router.tab = t }
+        } label: { label(icon, name, active: router.tab == t, badge: badge) }
+            .accessibilityLabel(badge > 0 ? "\(name), \(badge) unread" : name)
+            .accessibilityAddTraits(router.tab == t ? .isSelected : [])
+    }
+
+    private func label(_ icon: String, _ name: String, active: Bool, badge: Int = 0) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 19)).frame(height: 22)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text("\(min(badge, 99))").font(.system(size: 10, weight: .bold)).monospacedDigit().fixedSize()
+                            .foregroundStyle(.black).padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Color.hUnseen, in: Capsule()).offset(x: 10, y: -5)
+                    }
+                }
+            Text(name).font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(active ? Color.hFg : Color.hMutedFg)
+        .frame(maxWidth: .infinity).padding(.vertical, 7)
+        .background(active ? Color.hAccent : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+    }
+}
+
+// Screen is a scrolling page with the search and new-task buttons every tab has.
+struct Screen<Content: View>: View {
+    @EnvironmentObject var router: Router
+    var title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                OfflineBar()
+                content
+            }
+            .padding(.horizontal, 12).padding(.bottom, 150) // clear of the floating bars
         }
         .background(Color.hBg)
-        .sheet(isPresented: $showAdd) {
-            QuickAddView { tasksReload += 1 }
-                .presentationDetents([.height(240)])
-        }
-        .sheet(isPresented: $showMore) {
-            MoreView()
-                .presentationDetents([.height(260)])
-        }
-        .task(id: tab) { await refreshUnread() }
-    }
-
-    private func tabStack<Content: View>(_ content: Content) -> some View {
-        NavigationStack {
-            content
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: String.self) { v in
-                    if v.hasPrefix("project:") {
-                        TasksView(projectFilter: String(v.dropFirst(8)), title: String(v.dropFirst(8)))
-                    } else {
-                        TaskDetailView(id: v)
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Text(session.me?.org?.name ?? "")
-                            .font(.system(size: 14, weight: .medium))
-                            .fixedSize()
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .overlay(Capsule().strokeBorder(Color.hBorder, lineWidth: 0.5))
-                            .background(Color.hCard, in: Capsule())
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if tab == .tasks {
-                            Button { showAdd = true } label: {
-                                Image(systemName: "plus").font(.system(size: 15, weight: .medium))
-                                    .frame(width: 34, height: 34)
-                                    .background(Color.hCard, in: Circle())
-                                    .overlay(Circle().strokeBorder(Color.hBorder, lineWidth: 0.5))
-                            }
-                        }
-                    }
-                }
-        }
-    }
-
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            tabItem(.tasks, "checklist", "Tasks")
-            tabItem(.inbox, "tray", "Inbox", badge: unread)
-            tabItem(.projects, "folder", "Projects")
-            Button { showMore = true } label: {
-                tabLabel("ellipsis", "More", active: false)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { router.open(.search) } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")
+                Button { router.sheet = .add } label: { Image(systemName: "plus") }.accessibilityLabel("New task")
             }
-        }
-        .padding(5)
-        .background(.ultraThinMaterial.opacity(0.95), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hBorder, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-    }
-
-    private func tabItem(_ t: Tab, _ icon: String, _ label: String, badge: Int = 0) -> some View {
-        Button { tab = t } label: {
-            tabLabel(icon, label, active: tab == t, badge: badge)
-        }
-    }
-
-    private func tabLabel(_ icon: String, _ label: String, active: Bool, badge: Int = 0) -> some View {
-        VStack(spacing: 3) {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: icon).font(.system(size: 19))
-                if badge > 0 {
-                    Text("\(min(badge, 99))")
-                        .font(.system(size: 9, weight: .bold)).monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Color.hUnseen, in: Capsule())
-                        .offset(x: 10, y: -6)
-                }
-            }
-            Text(label).font(.system(size: 11, weight: .medium))
-        }
-        .foregroundStyle(active ? Color.hFg : Color.hFg.opacity(0.5))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
-        .background(active ? Color.hAccent : .clear, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func refreshUnread() async {
-        guard let c = session.client else { return }
-        if let out: InboxOut = try? await c.tool("inbox", ["limit": 1]) {
-            unread = out.unread
         }
     }
 }
 
-// Inbox mirrors pages/notifications.tsx.
+// Notifications, with updates about one task folded together (web/src/pages/notifications.tsx).
 struct InboxView: View {
     @EnvironmentObject var session: Session
-    @Binding var unread: Int
-    @State private var items: [Notification] = []
-    @State private var error: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 6) {
-                if let error { Text(error).foregroundStyle(Color.hDestructive).padding() }
-                ForEach(items) { n in
-                    NavigationLink(value: n.task_id) { row(n) }.buttonStyle(.plain)
-                }
-                if items.isEmpty && error == nil {
-                    Text("All caught up.").foregroundStyle(Color.hMutedFg).padding()
-                }
+        Screen(title: "Inbox") {
+            PushPrompt(push: session.push)
+            if session.inbox.unread > 0 {
+                Button("Mark all read") { Job { await session.act { c in try await c.tool("mark_read", ["all": true]) as Ignored } } }
+                    .font(.subheadline).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.horizontal, 12)
-        }
-        .background(Color.hBg)
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 76) }
-        .navigationTitle("Inbox")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if items.contains(where: { !$0.read }) {
-                    Button("Mark all read") { _Concurrency.Task { await markAll() } }
-                        .font(.system(size: 13))
-                }
+            ForEach(foldInbox(session.inbox.notifications)) { n in
+                if let r = subject(task: n.first.task_id, note: n.first.note_id) { NavigationLink(value: r) { row(n) }.buttonStyle(.whole) } else { row(n) }
+            }
+            if session.inbox.notifications.isEmpty {
+                EmptyText(text: "Nothing yet. When someone @mentions you, gives you a task or needs your approval, or an agent finishes something you asked for, it shows up here.")
             }
         }
-        .refreshable { await load() }
-        .task { await load(); await markAll() }
+        .refreshable { await session.loadShared() }
     }
 
-    private func row(_ n: Notification) -> some View {
+    private func row(_ r: InboxRow) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(member: n.actor, size: 28)
+            Avatar(member: r.first.actor, size: 32)
             VStack(alignment: .leading, spacing: 3) {
-                Text(headline(n))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.hFg)
-                    .lineLimit(2)
-                if let x = n.excerpt, !x.isEmpty {
-                    Text(x).font(.system(size: 13)).foregroundStyle(Color.hMutedFg).lineLimit(2)
+                Text(inboxText(r)).font(.subheadline).foregroundStyle(Color.hFg).lineLimit(3)
+                if let x = r.first.excerpt, !x.isEmpty, r.first.kind != "assigned" {
+                    Text(snippet(x)).font(.footnote).foregroundStyle(Color.hMutedFg).lineLimit(2)
                 }
-                Text(ago(n.at)).font(.system(size: 12)).foregroundStyle(Color.hMutedFg.opacity(0.7))
+                Text(ago(r.first.at) + (r.all.count > 1 ? " · \(r.all.count) updates" : "")).font(.caption).foregroundStyle(Color.hMutedFg)
             }
             Spacer(minLength: 4)
-            if !n.read { Circle().fill(Color.hUnseen).frame(width: 8, height: 8).padding(.top, 6) }
+            if !r.first.read { Circle().fill(Color.hUnseen).frame(width: 8, height: 8).padding(.top, 6).accessibilityLabel("Unread") }
         }
-        .padding(12)
-        .background(Color.hCard, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hBorder, lineWidth: 0.5))
-    }
-
-    private func headline(_ n: Notification) -> String {
-        let who = n.actor?.name ?? "Someone"
-        switch n.kind {
-        case "mention": return "\(who) mentioned you in \(n.task_title)"
-        case "assigned": return "\(who) assigned you \(n.task_title)"
-        case "approval": return "\(n.task_title) needs your approval"
-        case "due": return "\(n.task_title) is due"
-        case "agent_done": return "\(who) finished \(n.task_title)"
-        default: return "\(who) — \(n.task_title)"
-        }
-    }
-
-    private func load() async {
-        guard let c = session.client else { return }
-        do {
-            let out: InboxOut = try await c.tool("inbox", ["limit": 50])
-            items = out.notifications
-            unread = out.unread
-            error = nil
-        } catch let e as APIError {
-            if e.unauthorized { session.expire() } else { error = e.message }
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func markAll() async {
-        guard let c = session.client, items.contains(where: { !$0.read }) else { return }
-        let _: [String: Int]? = try? await c.tool("mark_read", ["all": true])
-        for i in items.indices { items[i].read = true }
-        unread = 0
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
+        .accessibilityElement(children: .combine)
     }
 }
 
-// Projects mirrors list_projects + drill-in.
-struct ProjectsView: View {
-    @EnvironmentObject var session: Session
-    @State private var projects: [Project] = []
-    @State private var error: String?
-
+// PushPrompt offers notifications in the app first, so iOS's one question isn't wasted.
+struct PushPrompt: View {
+    @ObservedObject var push: Push
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 6) {
-                if let error { Text(error).foregroundStyle(Color.hDestructive).padding() }
-                ForEach(projects) { p in
-                    NavigationLink(value: "project:\(p.name)") { row(p) }.buttonStyle(.plain)
-                }
-                if projects.isEmpty && error == nil {
-                    Text("No projects yet.").foregroundStyle(Color.hMutedFg).padding()
-                }
+        if push.canAsk {
+            HStack(spacing: 12) {
+                Image(systemName: "bell.badge").foregroundStyle(Color.hMutedFg)
+                Text("Hear about mentions, new tasks and agents that need you.").font(.subheadline)
+                Spacer()
+                Button("Turn on") { Job { await push.ask() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 12).padding(.vertical, 4).card()
         }
-        .background(Color.hBg)
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 76) }
-        .navigationTitle("Projects")
-        .refreshable { await load() }
-        .task { await load() }
-    }
-
-    private func row(_ p: Project) -> some View {
-        HStack(spacing: 12) {
-            Text(p.emoji ?? "").font(.system(size: 18))
-            if p.emoji == nil { Image(systemName: "folder").foregroundStyle(Color.hMutedFg) }
-            Text(p.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.hFg)
-            if p.visibility == "private" {
-                Image(systemName: "lock").font(.system(size: 11)).foregroundStyle(Color.hMutedFg)
-            }
-            Spacer()
-            Text("\(p.open_tasks)").font(.system(size: 13, weight: .medium)).monospacedDigit()
-                .foregroundStyle(Color.hMutedFg)
-            Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Color.hMutedFg.opacity(0.5))
-        }
-        .frame(minHeight: 52)
-        .padding(.horizontal, 12)
-        .background(Color.hCard, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hBorder, lineWidth: 0.5))
-    }
-
-    private func load() async {
-        guard let c = session.client else { return }
-        do {
-            let out: ProjectsOut = try await c.tool("list_projects")
-            projects = out.projects
-            error = nil
-        } catch let e as APIError {
-            if e.unauthorized { session.expire() } else { error = e.message }
-        } catch { self.error = error.localizedDescription }
     }
 }
 
-// More drawer — account + sign out, like the web More sheet.
 struct MoreView: View {
     @EnvironmentObject var session: Session
-    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var router: Router
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        NavigationStack {
+            List {
+                Section {
+                    row("Today", "sun.max", .today)
+                    row("Automations", "bolt", .automations)
+                    row("Assistant", "sparkles", .assistant)
+                    row("Search", "magnifyingglass", .search)
+                }
+                Section { Picker("Appearance", selection: $appearance) { Text("Match device").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") } }
+                AccountSection()
+            }
+            .navigationTitle(session.me?.org?.name ?? "More").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { router.sheet = nil } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+    private func row(_ name: String, _ icon: String, _ r: Route) -> some View {
+        Button { router.open(r) } label: { Label(name, systemImage: icon) }
+    }
+}
+
+struct AccountSection: View {
+    @EnvironmentObject var session: Session
+    @State private var asking = false
+    var body: some View {
+        Section {
             if let m = session.me?.member {
                 HStack(spacing: 12) {
-                    Avatar(member: MemberRef(id: m.id, name: m.name, kind: "human"), size: 40)
+                    Avatar(member: MemberRef(id: m.id, name: m.name, kind: "human"), size: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(m.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.hFg)
-                        if let email = m.email { Text(email).font(.system(size: 13)).foregroundStyle(Color.hMutedFg) }
+                        Text(m.name).font(.body.weight(.medium))
+                        Text([m.email, session.client?.base.host].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.hMutedFg)
                     }
                 }
-                .padding(16)
             }
-            if let base = session.client?.base.host {
-                // host:port (e.g. localhost:8081) — port matters on dev servers.
-                let port = session.client?.base.port.map { ":\($0)" } ?? ""
-                Text(base + port).font(.system(size: 12)).foregroundStyle(Color.hMutedFg).padding(.horizontal, 16)
-            }
-            Divider().padding(.vertical, 8)
-            Button(role: .destructive) {
-                session.signOut()
-                dismiss()
-            } label: {
-                Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.hDestructive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-            }
-            Spacer()
+            Button("Sign out", role: .destructive) { asking = true }
+                .confirmationDialog("Sign out of Handoff?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive) { session.signOut() }
+                } message: {
+                    if !session.pending.isEmpty { Text("Tasks that haven't been sent stay on this phone until you sign in again.") }
+                }
         }
-        .padding(.top, 8)
-        .background(Color.hBg)
     }
 }

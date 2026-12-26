@@ -1,0 +1,88 @@
+name: iOS
+on:
+  push:
+    branches: ["mobile-*"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Everything but the tours of every screen, so a new test always runs.
+          - { phone: "^iPhone [0-9]+$", name: tests, only: "-skip-testing:HandoffUITests/AppUITests/testEveryScreenInLight -skip-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
+          - { phone: "^iPhone [0-9]+$", name: medium, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight -only-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
+          # The App Store also wants the largest phone's screenshots.
+          - { phone: "^iPhone [0-9]+ Pro Max$", name: large, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight" }
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Runner images change which phones they carry, so take the newest that fits.
+      - name: Pick a simulator
+        env:
+          PHONE: ${{ matrix.phone }}
+        run: |
+          xcodebuild -version
+          id=$(xcrun simctl list devices available -j | jq -r --arg phone "$PHONE" '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | test($phone)) | {os: ($os | [scan("[0-9]+") | tonumber]), name, udid}] | sort_by(.os, .name) | last | .udid')
+          test -n "$id" && test "$id" != null
+          xcrun simctl boot "$id"
+          echo "SIM=$id" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build > build.log 2>&1 || { grep -E '(error|warning):' build.log | sort -u | head -50; tail -30 build.log; exit 1; }
+          # AppIntents prints this one for targets that have no intents.
+          if grep -E 'warning:' build.log | grep -v 'Metadata extraction skipped' | sort -u | tee /dev/stderr | grep -q .; then echo "::error::the build has warnings"; exit 1; fi
+      - name: Test
+        env:
+          ONLY: ${{ matrix.only }}
+        run: |
+          set -o pipefail
+          read -ra only <<< "$ONLY"
+          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult "${only[@]}" 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
+      - name: Collect screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          test -d result.xcresult || exit 0
+          xcrun xcresulttool export attachments --path result.xcresult --output-path attachments
+          mkdir -p shots
+          jq -r '.[].attachments[] | select(.exportedFileName | test("[.](png|txt|mp4)$")) | select((.exportedFileName | endswith(".png")) or (.suggestedHumanReadableName | test("^(failed|Screen)"; "i"))) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' attachments/manifest.json | while IFS=$'\t' read -r file name; do cp "attachments/$file" "shots/${name//[^A-Za-z0-9._ -]/-}"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-screenshots-${{ matrix.name }}
+          path: |
+            ios/shots
+            ios/*.log
+          retention-days: 14
+
+  # What the App Store gets is another build: optimised, for a real phone. Unsigned here.
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: xcodebuild archive -quiet -project ios/Handoff.xcodeproj -scheme Handoff -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Handoff.xcarchive" CODE_SIGNING_ALLOWED=NO
+      - name: Check what's in it
+        run: |
+          app="$RUNNER_TEMP/Handoff.xcarchive/Products/Applications/Handoff.app"
+          ls "$app/PlugIns"
+          test -d "$app/PlugIns/HandoffShare.appex" && test -d "$app/PlugIns/HandoffWidgets.appex" && test -f "$app/PrivacyInfo.xcprivacy" && test -f "$app/Metadata.appintents/extract.actionsdata"

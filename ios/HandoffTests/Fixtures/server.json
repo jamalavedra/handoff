@@ -1,0 +1,962 @@
+{
+ "me": {
+  "base_url": "http://acme.handoff.localhost",
+  "google": false,
+  "mcp_url": "http://acme.handoff.localhost/mcp",
+  "member": {
+   "email": "ana@example.com",
+   "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+   "name": "Ana Ruiz",
+   "role": "admin",
+   "timezone": ""
+  },
+  "org": {
+   "id": "0ab0d4ef-6d1f-4945-9adc-88566f3872b8",
+   "slug": "acme",
+   "name": "Acme",
+   "id_prefix": "acme"
+  }
+ },
+ "me_signed_out": {
+  "base_url": "http://acme.handoff.localhost",
+  "google": false,
+  "mcp_url": "http://acme.handoff.localhost/mcp",
+  "member": null,
+  "org": {
+   "name": "Acme",
+   "slug": "acme"
+  }
+ },
+ "create_tasks": {
+  "tasks": [
+   {
+    "id": "acme-zl10",
+    "title": "Send contract",
+    "body": "The **NDA** first",
+    "status": "open",
+    "priority": 2,
+    "project": "Sales",
+    "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-26",
+    "labels": [],
+    "external_id": "x1",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "todo_progress": {
+     "done": 0,
+     "total": 2
+    },
+    "props": {
+     "Budget": 12.5,
+     "Memo": "hi",
+     "Owner": {
+      "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+      "name": "Ana Ruiz",
+      "kind": "human"
+     },
+     "Signed": "2026-12-30",
+     "Stage": "Lead",
+     "Tags": [
+      "New"
+     ]
+    },
+    "url": "http://acme.handoff.localhost/tasks/acme-zl10"
+   },
+   {
+    "id": "acme-2vsl",
+    "title": "Second",
+    "status": "open",
+    "priority": 2,
+    "project": "Inbox",
+    "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-28",
+    "labels": [],
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "repeat": "weekly",
+    "url": "http://acme.handoff.localhost/tasks/acme-2vsl"
+   }
+  ],
+  "created": 2,
+  "existed": 0
+ },
+ "react": {
+  "added": true
+ },
+ "upload": {
+  "id": "1a31ef45-6050-4c4c-99ca-efa6db9c0df7",
+  "name": "a b.png",
+  "content_type": "image/png",
+  "size": 71,
+  "created_by": {
+   "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+   "name": "Ana Ruiz",
+   "kind": "human"
+  },
+  "created_at": "2026-12-25T23:53:12Z",
+  "url": "http://acme.handoff.localhost/api/files/1a31ef45-6050-4c4c-99ca-efa6db9c0df7"
+ },
+ "update_todo": {
+  "task": "acme-zl10",
+  "todos": [
+   {
+    "id": "95c36c74-f50c-4ccf-94cd-a42c519dc307",
+    "text": "Draft",
+    "done": true,
+    "result": "ok",
+    "done_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "done_at": "2026-12-25T23:53:12Z",
+    "position": 0
+   },
+   {
+    "id": "b5d45856-a29d-4453-9234-070dec6deaba",
+    "text": "Sign",
+    "done": false,
+    "position": 1
+   }
+  ]
+ },
+ "get_task": {
+  "task": {
+   "id": "acme-zl10",
+   "title": "Send contract",
+   "body": "The **NDA** first",
+   "status": "open",
+   "priority": 2,
+   "project": "Sales",
+   "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+   "assignee": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "due": "2026-12-26",
+   "labels": [],
+   "external_id": "x1",
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "blocked_by": [],
+   "blocks": [],
+   "related": [
+    {
+     "id": "acme-2vsl",
+     "title": "Second",
+     "status": "open"
+    }
+   ],
+   "ready": true,
+   "todos": [
+    {
+     "id": "95c36c74-f50c-4ccf-94cd-a42c519dc307",
+     "text": "Draft",
+     "done": true,
+     "result": "ok",
+     "done_by": {
+      "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+      "name": "Ana Ruiz",
+      "kind": "human"
+     },
+     "done_at": "2026-12-25T23:53:12Z",
+     "position": 0
+    },
+    {
+     "id": "b5d45856-a29d-4453-9234-070dec6deaba",
+     "text": "Sign",
+     "done": false,
+     "position": 1
+    }
+   ],
+   "todo_progress": {
+    "done": 1,
+    "total": 2
+   },
+   "props": {
+    "Budget": 12.5,
+    "Memo": "hi",
+    "Owner": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "Signed": "2026-12-30",
+    "Stage": "Lead",
+    "Tags": [
+     "New"
+    ]
+   },
+   "url": "http://acme.handoff.localhost/tasks/acme-zl10"
+  },
+  "comments": [
+   {
+    "id": "a690b850-deeb-4901-8a34-7978ac7f1fcb",
+    "author": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "body": "First @Ana Ruiz",
+    "created_at": "2026-12-25T23:53:12Z",
+    "reactions": [
+     {
+      "emoji": "👍",
+      "count": 1,
+      "mine": true,
+      "by": [
+       "Ana Ruiz"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "485e35f5-e58e-4228-ad05-b303e77ee316",
+    "author": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "body": "Reply ![a b.png](/api/files/1a31ef45-6050-4c4c-99ca-efa6db9c0df7)",
+    "created_at": "2026-12-25T23:53:12Z",
+    "reactions": [],
+    "reply_to": {
+     "id": "a690b850-deeb-4901-8a34-7978ac7f1fcb",
+     "author": {
+      "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+      "name": "Ana Ruiz",
+      "kind": "human"
+     },
+     "excerpt": "First",
+     "quoted": true
+    }
+   }
+  ],
+  "events": [
+   {
+    "id": 13,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "created",
+    "data": {
+     "project": "Sales",
+     "title": "Send contract"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 15,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "related",
+    "data": {
+     "task": "acme-2vsl"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 17,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "commented",
+    "data": {
+     "excerpt": "First @Ana Ruiz"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 18,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "reacted",
+    "data": {
+     "added": true,
+     "emoji": "👍"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 19,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "file_added",
+    "data": {
+     "attachment_id": "1a31ef45-6050-4c4c-99ca-efa6db9c0df7",
+     "file": "a b.png"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 20,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "commented",
+    "data": {
+     "excerpt": "Reply a b.png"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": 21,
+    "task_id": "acme-zl10",
+    "task_title": "Send contract",
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "todo_updated",
+    "data": {
+     "done": true,
+     "from_done": false,
+     "from_result": "",
+     "result": "ok",
+     "text": "Draft",
+     "todo_id": "95c36c74-f50c-4ccf-94cd-a42c519dc307"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   }
+  ],
+  "here": []
+ },
+ "watch_task": {
+  "here": []
+ },
+ "list_attachments": {
+  "attachments": [
+   {
+    "id": "1a31ef45-6050-4c4c-99ca-efa6db9c0df7",
+    "name": "a b.png",
+    "content_type": "image/png",
+    "size": 71,
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "url": "http://acme.handoff.localhost/api/files/1a31ef45-6050-4c4c-99ca-efa6db9c0df7"
+   }
+  ]
+ },
+ "create_note": {
+  "note": {
+   "id": "acme-ng50c",
+   "title": "Pricing",
+   "body": "# Hi",
+   "project": "Sales",
+   "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "updated_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "url": "http://acme.handoff.localhost/notes/acme-ng50c"
+  }
+ },
+ "list_notes": {
+  "notes": [
+   {
+    "id": "acme-ng50c",
+    "title": "Pricing",
+    "project": "Sales",
+    "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "updated_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "url": "http://acme.handoff.localhost/notes/acme-ng50c"
+   }
+  ]
+ },
+ "get_note": {
+  "note": {
+   "id": "acme-ng50c",
+   "title": "Pricing",
+   "body": "# Hi",
+   "project": "Sales",
+   "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "updated_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "url": "http://acme.handoff.localhost/notes/acme-ng50c"
+  },
+  "events": [
+   {
+    "id": 22,
+    "actor": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "via": "web",
+    "kind": "note_created",
+    "data": {
+     "note_id": "acme-ng50c",
+     "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+     "title": "Pricing"
+    },
+    "at": "2026-12-25T23:53:12Z"
+   }
+  ]
+ },
+ "save_view": {
+  "id": "6ddd9802-c313-4b03-bbdc-7fffdbdf98bd",
+  "name": "Pipeline",
+  "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+  "shared": true,
+  "config": {
+   "layout": "board",
+   "group_by": "status",
+   "filter": {},
+   "visible": null
+  }
+ },
+ "list_views": {
+  "views": [
+   {
+    "id": "6ddd9802-c313-4b03-bbdc-7fffdbdf98bd",
+    "name": "Pipeline",
+    "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "shared": true,
+    "config": {
+     "layout": "board",
+     "group_by": "status",
+     "filter": {},
+     "visible": null
+    }
+   }
+  ]
+ },
+ "list_projects": {
+  "projects": [
+   {
+    "id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+    "name": "Inbox",
+    "description": "Default project",
+    "visibility": "company",
+    "open_tasks": 4
+   },
+   {
+    "id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "name": "Sales",
+    "emoji": "🎪",
+    "visibility": "company",
+    "open_tasks": 1,
+    "properties": [
+     {
+      "id": "fec1913d-f20b-475f-b525-ad5e19d1a32c",
+      "name": "Stage",
+      "type": "select",
+      "options": [
+       "Lead",
+       "Won"
+      ]
+     },
+     {
+      "id": "7542ea74-aee5-47cb-8931-274746ab0f53",
+      "name": "Tags",
+      "type": "multi_select",
+      "options": [
+       "New",
+       "Big"
+      ]
+     },
+     {
+      "id": "498a25be-5a65-4471-9260-e91f9571ca1d",
+      "name": "Owner",
+      "type": "person"
+     },
+     {
+      "id": "01f40471-d0ae-41d1-bb8f-d4bba2078408",
+      "name": "Signed",
+      "type": "date"
+     },
+     {
+      "id": "f4aa2a81-c28e-4bb9-927f-e95ebfac5026",
+      "name": "Budget",
+      "type": "number"
+     },
+     {
+      "id": "5b771b4e-678c-46ae-9f92-8b3b00fd44cd",
+      "name": "Memo",
+      "type": "text"
+     }
+    ]
+   }
+  ]
+ },
+ "list_members": {
+  "members": [
+   {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "kind": "human",
+    "name": "Ana Ruiz",
+    "email": "ana@example.com",
+    "role": "admin",
+    "status": "active",
+    "created_at": "2026-12-25T23:53:12Z"
+   },
+   {
+    "id": "61b959ab-fb36-4b89-8a6c-f84cf4205a71",
+    "kind": "agent",
+    "name": "Legal bot",
+    "role": "member",
+    "status": "active",
+    "owner": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "permissions": {
+     "projects": [
+      "*"
+     ],
+     "actions": [
+      "read",
+      "create",
+      "update",
+      "close",
+      "delete"
+     ],
+     "approval": [
+      "delete"
+     ]
+    },
+    "created_at": "2026-12-25T23:53:12Z"
+   }
+  ]
+ },
+ "get_sidebar": {
+  "pins": [],
+  "sections": [
+   {
+    "id": "projects",
+    "name": "Projects",
+    "collapsed": false,
+    "items": [
+     {
+      "kind": "project",
+      "id": "fbe126c4-d66c-4fcb-9222-80494377cb56"
+     },
+     {
+      "kind": "project",
+      "id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7"
+     }
+    ]
+   }
+  ]
+ },
+ "inbox": {
+  "notifications": [],
+  "unread": 0
+ },
+ "search": {
+  "tasks": [
+   {
+    "id": "acme-zl10",
+    "title": "Send contract",
+    "status": "open",
+    "priority": 2,
+    "project": "Sales",
+    "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-26",
+    "labels": [],
+    "external_id": "x1",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "todo_progress": {
+     "done": 1,
+     "total": 2
+    },
+    "props": {
+     "Budget": 12.5,
+     "Memo": "hi",
+     "Owner": {
+      "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+      "name": "Ana Ruiz",
+      "kind": "human"
+     },
+     "Signed": "2026-12-30",
+     "Stage": "Lead",
+     "Tags": [
+      "New"
+     ]
+    },
+    "url": "http://acme.handoff.localhost/tasks/acme-zl10"
+   }
+  ],
+  "notes": [],
+  "people": [],
+  "projects": []
+ },
+ "list_approvals": {
+  "approvals": []
+ },
+ "get_assistant": {
+  "enabled": false
+ },
+ "search_tasks": {
+  "tasks": [
+   {
+    "id": "acme-r1np",
+    "title": "Plan a team dinner for Friday",
+    "status": "open",
+    "priority": 2,
+    "project": "Inbox",
+    "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-25",
+    "labels": [
+     "Example"
+    ],
+    "external_id": "example-dinner",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "todo_progress": {
+     "done": 0,
+     "total": 4
+    },
+    "url": "http://acme.handoff.localhost/tasks/acme-r1np"
+   },
+   {
+    "id": "acme-zl10",
+    "title": "Send contract",
+    "status": "open",
+    "priority": 2,
+    "project": "Sales",
+    "project_id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-26",
+    "labels": [],
+    "external_id": "x1",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "todo_progress": {
+     "done": 1,
+     "total": 2
+    },
+    "props": {
+     "Budget": 12.5,
+     "Memo": "hi",
+     "Owner": {
+      "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+      "name": "Ana Ruiz",
+      "kind": "human"
+     },
+     "Signed": "2026-12-30",
+     "Stage": "Lead",
+     "Tags": [
+      "New"
+     ]
+    },
+    "url": "http://acme.handoff.localhost/tasks/acme-zl10"
+   },
+   {
+    "id": "acme-2vsl",
+    "title": "Second",
+    "status": "open",
+    "priority": 2,
+    "project": "Inbox",
+    "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "due": "2026-12-28",
+    "labels": [],
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "repeat": "weekly",
+    "url": "http://acme.handoff.localhost/tasks/acme-2vsl"
+   },
+   {
+    "id": "acme-gik3",
+    "title": "Try @mentioning the agent",
+    "status": "open",
+    "priority": 2,
+    "project": "Inbox",
+    "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+    "assignee": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "labels": [
+     "Example"
+    ],
+    "external_id": "example-mention",
+    "created_by": {
+     "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+     "name": "Ana Ruiz",
+     "kind": "human"
+    },
+    "created_at": "2026-12-25T23:53:12Z",
+    "updated_at": "2026-12-25T23:53:12Z",
+    "blocked_by": [],
+    "blocks": [],
+    "ready": true,
+    "url": "http://acme.handoff.localhost/tasks/acme-gik3"
+   }
+  ]
+ },
+ "list_automation_runs": {
+  "runs": []
+ },
+ "close_task": {
+  "task": {
+   "id": "acme-2vsl",
+   "title": "Second",
+   "status": "done",
+   "priority": 2,
+   "project": "Inbox",
+   "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+   "assignee": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "due": "2026-12-28",
+   "labels": [],
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "closed_at": "2026-12-25T23:53:12Z",
+   "blocked_by": [],
+   "blocks": [],
+   "ready": false,
+   "repeat": "weekly",
+   "url": "http://acme.handoff.localhost/tasks/acme-2vsl"
+  },
+  "unblocked": [],
+  "next": {
+   "id": "acme-1f2f",
+   "title": "Second",
+   "status": "open",
+   "priority": 2,
+   "project": "Inbox",
+   "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+   "assignee": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "due": "2027-01-04",
+   "labels": [],
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "blocked_by": [],
+   "blocks": [],
+   "ready": true,
+   "repeat": "weekly",
+   "url": "http://acme.handoff.localhost/tasks/acme-1f2f"
+  },
+  "event_id": 24
+ },
+ "revert_change": {
+  "task": {
+   "id": "acme-2vsl",
+   "title": "Second",
+   "status": "open",
+   "priority": 2,
+   "project": "Inbox",
+   "project_id": "fbe126c4-d66c-4fcb-9222-80494377cb56",
+   "assignee": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "due": "2026-12-28",
+   "labels": [],
+   "created_by": {
+    "id": "e710b389-dd22-40e3-a8a0-78a0d2b7db1c",
+    "name": "Ana Ruiz",
+    "kind": "human"
+   },
+   "created_at": "2026-12-25T23:53:12Z",
+   "updated_at": "2026-12-25T23:53:12Z",
+   "blocked_by": [],
+   "blocks": [],
+   "ready": true,
+   "repeat": "weekly",
+   "url": "http://acme.handoff.localhost/tasks/acme-2vsl"
+  },
+  "reverted": [
+   "status"
+  ],
+  "message": "Moved the next occurrence, \"Second\", to the trash."
+ },
+ "set_sidebar": {
+  "pins": [
+   {
+    "kind": "project",
+    "id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7"
+   }
+  ],
+  "sections": [
+   {
+    "id": "projects",
+    "name": "Projects",
+    "collapsed": false,
+    "items": [
+     {
+      "kind": "project",
+      "id": "fbe126c4-d66c-4fcb-9222-80494377cb56"
+     },
+     {
+      "kind": "project",
+      "id": "7f644f21-54cc-4f38-bbf4-b4482e3fb0f7"
+     }
+    ]
+   }
+  ]
+ }
+}

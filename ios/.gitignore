@@ -1,0 +1,6 @@
+build/
+*.log
+result.xcresult/
+shots/
+attachments/
+xcuserdata/
