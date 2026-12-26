@@ -102,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("DELETE /api/agents/{id}/keys/{key}", s.revokeKey)
 	org.HandleFunc("GET /api/beads/export", s.beadsExport)
 	org.HandleFunc("POST /api/beads/import", s.beadsImport)
+	org.HandleFunc("POST /api/import", s.importFile)
 	org.HandleFunc("GET /llms.txt", s.llms)
 	org.HandleFunc("GET /llms-full.txt", s.llmsFull)
 	org.Handle("/", s.spa())

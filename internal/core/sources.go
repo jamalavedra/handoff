@@ -226,15 +226,19 @@ func (c *call) sourceProject(d *sourceDef) (string, error) {
 	if err != nil || !fresh || d.lists == nil {
 		return id, err
 	}
+	return id, c.addBoard(id, listProperty, d.lists)
+}
+
+// addBoard gives a new project a select property and a view of its own that is a board of it.
+func (c *call) addBoard(project, name string, options []string) error {
 	var prop string
 	if err := c.tx.QueryRow(c.ctx, `INSERT INTO property_defs (org_id, project_id, name, type, options) VALUES ($1, $2, $3, 'select', $4) RETURNING id::text`,
-		c.p.Org.ID, id, listProperty, d.lists).Scan(&prop); err != nil {
-		return "", err
+		c.p.Org.ID, project, name, options).Scan(&prop); err != nil {
+		return err
 	}
 	c.props = nil
-	_, err = c.tx.Exec(c.ctx, `INSERT INTO views (org_id, project_id, owner_id, name, layout, group_by) VALUES ($1, $2, $3, 'Board', 'board', $4)`,
-		c.p.Org.ID, id, c.p.Member.ID, prop)
-	return id, err
+	_, err := c.tx.Exec(c.ctx, `INSERT INTO views (org_id, project_id, name, layout, group_by) VALUES ($1, $2, 'Board', 'board', $3)`, c.p.Org.ID, project, prop)
+	return err
 }
 
 // ---- reading ----

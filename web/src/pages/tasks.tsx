@@ -16,6 +16,7 @@ import { activeFilters, arrange, choosable, dueQuery, emptyFilter, filterTasks, 
 import { TaskToolbar } from "../components/task-toolbar";
 import { PropChip, usePeople } from "../components/property-field";
 import { PropertiesDialog } from "../components/properties-dialog";
+import { ImportTasks } from "../components/import";
 import { ViewBar } from "../components/views";
 import { PageBar, PageMenu, SavePage } from "../components/saved-pages";
 import { useListView, useRows, useViews, type ListView } from "../hooks/use-list-view";
@@ -273,7 +274,7 @@ export function ProjectsPage() {
   const m = useMutation({ mutationFn: () => api.tool("create_project", f), onSuccess: () => { setF({ name: "", emoji: "", visibility: "company" }); invalidate(); } });
   return (
     <>
-      <PageHeader title="Projects" />
+      <PageHeader title="Projects"><ImportTasks projects={q.data?.projects ?? []} /></PageHeader>
       <Card className="mb-4 p-3">
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
           <EmojiPicker value={f.emoji} onChange={(emoji) => setF({ ...f, emoji })} label="New project emoji" />

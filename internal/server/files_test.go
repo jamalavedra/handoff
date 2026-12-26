@@ -121,3 +121,25 @@ func TestFilesOverHTTP(t *testing.T) {
 		t.Fatalf("signed out: %d", resp.StatusCode)
 	}
 }
+
+func TestImportOverHTTP(t *testing.T) {
+	f := setup(t)
+	acme := f.signup("acme")
+	file := "Title,Section\nCall Ana,Now\n"
+	code, out := f.do("POST", acme+"/api/import?name=List.csv", file, nil)
+	if code != 200 || out["applied"] != false || out["new"] != 1.0 || out["project_id"] != nil {
+		t.Fatalf("preview: %d %v", code, out)
+	}
+	if code, out = f.do("POST", acme+"/api/import?name=List.csv&apply=1", file, nil); code != 200 || out["project_id"] == nil {
+		t.Fatalf("apply: %d %v", code, out)
+	}
+	if code, out = f.do("POST", acme+"/api/import?name=x", "a,b\n1,2", nil); code != 400 {
+		t.Fatalf("no title column: %d %v", code, out)
+	}
+	if code, _ = f.do("POST", acme+"/api/import?name=x", strings.Repeat("x", 10<<20+1), nil); code != 413 {
+		t.Fatalf("too large: %d", code)
+	}
+	if code, _ = f.do("POST", acme+"/api/import?name=x", file, map[string]string{"X-Handoff": "0"}); code != 403 {
+		t.Fatalf("without the header: %d", code)
+	}
+}
