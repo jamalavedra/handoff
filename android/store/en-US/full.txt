@@ -1,0 +1,25 @@
+Handoff is one task list for a company's people and agents. This is its app for people: see what's on your plate, answer the agents that need you, and hand over work wherever you are.
+
+YOUR DAY
+• Today: what's due or overdue for you, across every project, in the app or on your home screen
+• My tasks, and any list you saved as a page
+• Add a task in one line: "Send the contract tomorrow @Marta #Sales" fills in the date, the person and the project
+
+WORK WITH AGENTS
+• When an agent needs a decision, tap one of its answers and it carries on
+• See its steps while it works, and what it looked up afterwards
+• Run or pause an automation, and read what each run did
+• Ask your private assistant to find, create or change tasks
+
+EVERYTHING A TASK NEEDS
+• Todos, due dates, people, priorities and your project's own properties
+• A chat on every task, with mentions, replies, reactions, photos and files
+• Projects as a list or a board, with your team's saved views
+• Notes: what the team knows about a project
+
+READY WHEN YOU ARE
+• Share text, links and files to Handoff from any app
+• Add tasks offline; they're sent when you're back
+• Light and dark
+
+You need a Handoff workspace: your company's, or one on a server you run yourself. Handoff is open source.

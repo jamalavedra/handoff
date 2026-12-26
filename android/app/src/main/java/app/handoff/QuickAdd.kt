@@ -1,32 +1,8 @@
 package app.handoff
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 // Port of web/src/quickadd.ts — same syntax on every platform: "@member #project
 // !priority, date words, repeats". Keep the rule order and boundary logic in sync.
@@ -134,7 +110,7 @@ private fun matchRef(rest: String, refs: List<Ref>): Pair<Ref, Int>? {
             if (!sep.matches(ch.toString())) seen += ch.lowercaseChar()
             if (!target.startsWith(seen)) break
             if (seen == target && !continuesWord(rest.substring(i + 1))) {
-                if (best == null || i + 1 > best!!.second) best = ref to (i + 1)
+                if (best == null || i + 1 > best.second) best = ref to (i + 1)
                 break
             }
         }
@@ -199,7 +175,6 @@ data class DueLabel(val text: String, val tone: String)
 private val MONTH_FMT = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 private val MONTH_YEAR_FMT = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 private val WEEKDAY_FMT = DateTimeFormatter.ofPattern("EEE", Locale.US)
-private val WEEKDAY_LONG = DateTimeFormatter.ofPattern("EEEE", Locale.US)
 
 // dueLabel turns a YYYY-MM-DD due date into "Today", "Tomorrow", "Fri" or "Oct 14".
 fun dueLabel(due: String, now: LocalDate = LocalDate.now()): DueLabel {
@@ -216,113 +191,27 @@ fun dueLabel(due: String, now: LocalDate = LocalDate.now()): DueLabel {
     }
 }
 
-data class DueSection(val key: String, val title: String, val tasks: List<TaskItem>)
+private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
 
-// groupByDue splits tasks into Overdue / Today / Upcoming / No date, dropping empty
-// sections. Dated sections are ordered by due date; ties keep the input order.
-fun groupByDue(tasks: List<TaskItem>, now: LocalDate = LocalDate.now()): List<DueSection> {
-    val today = now.toString()
-    val buckets = listOf("overdue" to "Overdue", "today" to "Today", "upcoming" to "Upcoming", "none" to "No date")
-    val out = mutableListOf<DueSection>()
-    for ((key, title) in buckets) {
-        val inBucket = tasks.filter { t ->
-            when {
-                t.due == null -> key == "none"
-                t.due < today -> key == "overdue"
-                t.due == today -> key == "today"
-                else -> key == "upcoming"
-            }
-        }
-        if (inBucket.isNotEmpty()) {
-            out += DueSection(key, title, if (key == "none") inBucket else inBucket.sortedBy { it.due })
-        }
-    }
-    return out
-}
-
-// agentOnIt: an agent is working on an open task right now (its claim or pending triage).
-fun agentOnIt(t: TaskItem): Boolean =
-    t.status != "done" && t.status != "cancelled" && t.deleted_at == null &&
-        (t.triage == "pending" || t.claimed_by?.kind == "agent")
-
-// ── Quick add sheet ──────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QuickAddSheet(api: Api, onSignedOut: () -> Unit, onCreated: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var members by remember { mutableStateOf<List<Ref>>(emptyList()) }
-    var projects by remember { mutableStateOf<List<Ref>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        callApi(onSignedOut, {}) {
-            api.members().map { Ref(it.id, it.name) } to
-                api.projects().map { Ref(it.id, it.name) }
-        }?.let { (m, p) -> members = m; projects = p }
-    }
-
-    val parsed = parseQuickAdd(text, members, projects)
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
-    ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text("New task — try \"@name #list !0 friday\"") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-        )
-        // Live preview chips: show what the syntax extracted.
-        val chips = listOfNotNull(
-            parsed.due?.let { "Due ${dueLabel(it).text}" },
-            parsed.assignee?.let { "@${it.name}" },
-            parsed.project?.let { "#${it.name}" },
-            parsed.priority?.let { "p$it" },
-            parsed.repeat,
-        )
-        if (chips.isNotEmpty()) {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                chips.forEach {
-                    Text(
-                        it, fontSize = 12.sp, color = hc.mutedFg,
-                        modifier = Modifier
-                            .background(hc.accent, RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-            }
-        }
-        error?.let {
-            Text(it, color = hc.destructive, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-        }
-        Button(
-            onClick = {
-                scope.launch {
-                    busy = true
-                    callApi(onSignedOut, { error = it; busy = false }) {
-                        api.createTasks(listOf(NewTask(
-                            title = parsed.title,
-                            due = parsed.due,
-                            assignee = parsed.assignee?.id,
-                            project = parsed.project?.id,
-                            priority = parsed.priority,
-                            repeat = parsed.repeat,
-                        )))
-                    }?.let { onCreated() }
-                }
-            },
-            enabled = !busy && parsed.title.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = hc.primary, contentColor = hc.primaryFg),
-        ) { Text("Add task") }
+// scheduleLabel says when a repeating task runs, anchored on its due date: "Every Friday", "Every month on the 14th".
+fun scheduleLabel(repeat: String, due: String?): String {
+    val at = parseDay(due)
+    val day = at?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.FULL, Locale.US)
+    return when {
+        at == null || repeat == "daily" || repeat == "weekdays" -> repeatLabel[repeat] ?: repeat
+        repeat == "weekly" -> "Every $day"
+        repeat == "biweekly" -> "Every other $day"
+        repeat == "monthly" -> "Every month on the ${ordinal(at.dayOfMonth)}"
+        else -> "Every year on ${at.format(MONTH_FMT)}"
     }
 }
+
+/** One task the quick-add parser produced. */
+data class NewTask(
+    val title: String,
+    val due: String? = null,
+    val assignee: String? = null,
+    val project: String? = null,
+    val priority: Int? = null,
+    val repeat: String? = null,
+)

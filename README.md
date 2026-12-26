@@ -152,7 +152,7 @@ internal/server    HTTP: routing by host, OAuth, MCP, web API, live updates
 internal/beads     beads JSONL bridge
 web/               React + TanStack Router + Tailwind + shadcn/ui app
 ios/               native iOS app (SwiftUI, signs in with the person session cookie)
-android/           native Android app (Kotlin + Jetpack Compose)
+android/           native Android app (Kotlin + Jetpack Compose): offline lists, widget, share target, push — see android/README.md
 desktop/           Electron desktop app — see desktop/README.md
 deploy/            Caddyfile
 ```

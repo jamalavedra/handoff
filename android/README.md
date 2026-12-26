@@ -1,66 +1,81 @@
-# Handoff Android
+# Handoff for Android
 
-Native Kotlin + Jetpack Compose client for Handoff, styled after the web
-app (same tokens, TaskRow, grouped list, floating tab bar). Signs in as a
-person (`handoff_session` cookie) against the same HTTP API the web app
-uses — workspace host + magic link, a "Pair a device" code, or the
-`dev_link` fast path in dev mode.
+A native app (Kotlin, Jetpack Compose) for the same workspace as the web app, with the same look at
+phone width in light and dark. It signs in as a person and uses the web app's own HTTP API.
 
-## Build
+## What it does
 
-Requires Android SDK (compileSdk 35) and JDK 17+. From this directory:
+- **Tasks**: My tasks, Today and the lists you saved as pages; projects with their saved views, as a
+  list or a board, grouped, sorted and filtered like on the web. A task's page edits everything the
+  web's does, its project's own properties included, with Undo where the web has it.
+- **Chat** on every task: @mentions, replies, reactions, edit and delete, photos and files, an agent's
+  answers to tap, and its steps, live while it works.
+- **Notes** (read formatted, edited as markdown), **search**, **automations** with their runs, the
+  private **assistant**, and dictation in both chats.
+- **Offline**: every list, task and note you have opened still shows. Tasks added offline are kept and
+  sent later, once, even if the app stays closed. Other changes need a connection.
+- **Quick capture**: share text, links or files to Handoff from any app, a Today widget for the home
+  screen, a quick settings tile, and shortcuts on the app's icon.
+- **Push**, when the workspace's server has it set up. The server says how to reach Google's push
+  service (`GET /api/app/push`), so one build works with every server.
+- **Guests** get the tasks shared with them and those chats, and nothing else.
 
-```sh
-./gradlew assembleDebug   # APK at app/build/outputs/apk/debug/app-debug.apk
-./gradlew test            # unit tests
-```
+Members, agents and workspace settings are on the web; More links there.
 
 ## Sign in
 
-Enter the workspace host, e.g. `https://acme.handoff.app` (a scheme is
-required; `acme` alone won't work). Email field triggers the magic-link flow;
-in `HANDOFF_DEV=1` mode the `dev_link` response is redeemed immediately.
-For real magic links, copy the emailed link and paste it into the
-"paste your sign-in link" field — it redeems the token natively and stores
-the cookie. "Have a code?" redeems a code from the web app's Settings →
-Pair a device (`POST /api/app/redeem` → session token, stored and sent as
-`Cookie: handoff_session=<token>`). "Or sign in with the web flow" opens
-an in-app WebView (covers the browser sign-in UI; CookieManager captures
-`handoff_session`).
+Enter the workspace's address (`acme.example.com`), then ask for a sign-in link and paste it, use a code
+from the web app (Settings → Pair a device), or sign in on the workspace's own page inside the app.
 
-## Quick add
+## Build
 
-The `+` button opens a bottom sheet that parses the same syntax as the
-web: `@member`, `#project`, `!0`–`!4` (or `p0`–`p4`) priority, date words
-(today, tomorrow, friday, `in 3 days`, `Jan 5`, `2026-01-05`) and repeats
-(every day/week/monday, every 2 weeks, monthly). See
-`app/src/main/java/app/handoff/QuickAdd.kt` — it ports
-`web/src/quickadd.ts`, and its unit test mirrors `quickadd.test.ts`.
-
-## Dev server + emulator
-
-`adb reverse` doesn't help because orgs live on subdomains. Simplest path:
-run a single-org server (ignores host routing) whose base URL is the
-emulator's host alias, so magic links/dev_link point somewhere reachable:
+Needs JDK 17 or newer and the Android SDK (platform 37.2). From this directory:
 
 ```sh
-make dev-db
-HANDOFF_SINGLE_ORG=<slug> HANDOFF_ADDR=:8081 \
-  HANDOFF_BASE_URL=http://10.0.2.2:8081 HANDOFF_DEV=1 bin/handoff serve
+./gradlew assembleDebug                  # app/build/outputs/apk/debug/app-debug.apk
+./gradlew lintDebug testDebugUnitTest    # every warning is an error
 ```
 
-On the emulator use host `http://10.0.2.2:8081`. Debug builds allow
-cleartext only for loopback/`10.0.2.2`/`*.localhost` (see
-`app/src/debug/res/xml/network_security_config.xml`). If the dev_link host
-is `*.localhost` instead, `adb reverse tcp:8081 tcp:8081` reaches the host
-server too.
+Debug builds may talk plain http to this machine (`10.0.2.2`, `localhost`); release builds only https.
 
-## Notes
+## Try it, and test it on an emulator
 
-- Cookie is stored in EncryptedSharedPreferences and sent as `Cookie:` on
-  every request; all non-GET calls send `X-Handoff: 1`.
-- 401 responses sign you out and return to the sign-in screen.
-- No push notifications, no Google OAuth shortcut (use web flow), no SSE
-  live updates — pull-to-refresh manually.
-- Not ported: the Assistant sparkle sheet, board view, search/sort/filter
-  toolbar, trash, and the label/emoji pickers.
+`ci/demo.py` runs a server with a filled workspace and a stand-in for the agent's model. It needs a built
+server (`make web && go build -o handoff ./cmd/handoff` in the repository's root), an empty Postgres
+database and Python 3. With an emulator running:
+
+```sh
+ci/test.sh ../handoff 'postgres://postgres:pg@localhost:55432/demo?sslmode=disable'
+```
+
+runs the instrumented tests against it. They do things in the app and ask the server what came of it, and
+leave a picture of every screen, light and dark, under
+`app/build/outputs/connected_android_test_additional_output`. `.github/workflows/android.yml` does the
+same for pull requests, on the oldest Android the app supports and a current one, and keeps the pictures.
+
+## Release
+
+A tag like `android-v1.2.0` runs `.github/workflows/android-release.yml`: it builds that version, signs
+it, keeps the signed bundle and APK as artifacts, and sends the bundle to Play's **internal testing**
+track. Nothing goes further by itself. Without all five secrets it stops before building:
+
+| Secret | |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | The upload key's keystore: `base64 < upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | How to open it |
+| `PLAY_SERVICE_ACCOUNT_JSON` | A Google Cloud service account's key, invited in Play Console with permission to release to testing |
+
+Make the key once with `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`,
+and keep a copy somewhere safe. Play only takes uploads by itself after the first one: create the app
+there as `app.handoff` and upload the first bundle by hand. `store/` has the listing's text and pictures.
+
+## Where things are
+
+| | |
+|---|---|
+| `Api.kt`, `Models.kt` | The server's API and its shapes |
+| `Store.kt`, `Outbox.kt`, `Live.kt` | Who is signed in, cached queries, changes and Undo; tasks waiting to be sent; live updates |
+| `TaskList.kt`, `Events.kt`, `Message.kt`, `QuickAdd.kt` | Logic ported from `web/src`, with its tests; keep them in step |
+| `MainActivity.kt`, `Nav.kt` | The shell, what opens it, and moving between screens |
+| `Tasks.kt`, `TaskDetail.kt`, `Chat.kt`, `Projects.kt`, `More.kt`, `Assistant.kt` | The screens |
+| `Capture.kt`, `Push.kt` | What works outside the app: widget, tile, sending later, notifications |

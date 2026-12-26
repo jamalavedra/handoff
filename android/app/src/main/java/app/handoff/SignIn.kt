@@ -1,5 +1,6 @@
 package app.handoff
 
+import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
@@ -18,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +48,9 @@ import kotlinx.coroutines.withContext
  * the full web flow in an embedded WebView whose CookieManager we watch.
  */
 @Composable
-fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
+fun SignInScreen() {
+    val store = LocalStore.current
+    val session = store.session
     var host by remember { mutableStateOf(session.host ?: "") }
     var hostOk by remember { mutableStateOf(session.host != null) }
     var orgName by remember { mutableStateOf("") }
@@ -71,20 +75,16 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
             val me = try {
                 withContext(Dispatchers.IO) { api.me() }
             } catch (e: Exception) {
-                return@launch fail("signed in, but couldn't load the workspace")
+                return@launch fail("Signed in, but couldn't load the workspace. Try again.")
             }
-            if (me.member == null) {
-                fail("sign-in didn't take")
-            } else {
-                onSignedIn(me)
-            }
+            if (me.member == null) fail("That sign-in didn't work. Try again.") else store.signIn(api, me)
         }
     }
 
     fun redeem(raw: String) {
         val token = linkToken(raw)
         if (token == null) {
-            fail("that doesn't look like a sign-in link")
+            fail("That doesn't look like a sign-in link")
             return
         }
         scope.launch {
@@ -97,11 +97,10 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
             if (linkHost != null && linkHost != session.host) {
                 session.host = linkHost
             }
-            val api = Api(host, null)
+            val api = store.newApi(host, null)
             try {
                 val cookie = withContext(Dispatchers.IO) { api.verifyToken(token) }
                 api.cookie = cookie
-                session.cookie = cookie
                 finish(api)
             } catch (e: Exception) {
                 fail(e.message)
@@ -110,7 +109,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text("Handoff", style = MaterialTheme.typography.headlineMedium)
@@ -120,14 +119,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
         if (!hostOk) {
             Text("Your workspace", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = host,
-                onValueChange = { host = it },
-                placeholder = { Text("acme.handoff.app") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Field(host, { host = it }, "acme.handoff.app", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !busy && host.isNotBlank(),
@@ -138,9 +130,9 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                         error = null
                         val h = normalizeHost(host)
                         try {
-                            val me = withContext(Dispatchers.IO) { Api(h, null).me() }
+                            val me = withContext(Dispatchers.IO) { store.newApi(h, null).me() }
                             if (me.apex) {
-                                fail("that's the signup site — use a workspace host, e.g. <slug>.${h.substringAfter("://")}")
+                                fail("That's the address for new workspaces. Yours looks like name.${h.substringAfter("://")}.")
                             } else {
                                 host = h
                                 orgName = me.orgName
@@ -149,7 +141,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                                 busy = false
                             }
                         } catch (e: Exception) {
-                            fail("can't reach $h")
+                            fail("Couldn't reach ${h.substringAfter("://")}. Check the address and your connection.")
                         }
                     }
                 },
@@ -158,14 +150,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
             Text("Sign in to ${orgName.ifBlank { session.host?.substringAfter("://").orEmpty() }}",
                 style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                placeholder = { Text("you@work.com") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Field(email, { email = it }, "you@work.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !busy && email.contains("@"),
@@ -174,7 +159,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                     scope.launch {
                         busy = true
                         error = null
-                        val api = Api(session.host!!, null)
+                        val api = store.newApi(session.host!!, null)
                         try {
                             val devLink = withContext(Dispatchers.IO) { api.login(email.trim()) }
                             if (devLink != null) {
@@ -195,13 +180,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                 Text("Check your email. The link opens in your phone's browser, so paste it here instead:")
                 Spacer(Modifier.height(8.dp))
             }
-            OutlinedTextField(
-                value = link,
-                onValueChange = { link = it },
-                placeholder = { Text("Paste your sign-in link") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Field(link, { link = it }, "Paste your sign-in link")
             if (link.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { redeem(link) }) {
@@ -212,13 +191,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text("On the web app: Settings → Pair a device gives you a code.")
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.uppercase().filter(Char::isLetterOrDigit).take(8) },
-                    placeholder = { Text("XXXX-XXXX") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Field(code, { code = it.uppercase().filter(Char::isLetterOrDigit).take(8) }, "XXXX-XXXX")
                 Spacer(Modifier.height(8.dp))
                 Button(
                     enabled = !busy && code.length == 8,
@@ -227,13 +200,12 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
                         scope.launch {
                             busy = true
                             error = null
-                            val api = Api(session.host!!, null)
+                            val api = store.newApi(session.host!!, null)
                             try {
                                 withContext(Dispatchers.IO) { api.redeemCode(code) }
-                                session.cookie = api.cookie
                                 finish(api)
                             } catch (e: ApiException) {
-                                fail(if (e.code == 429) e.message else "invalid or expired code")
+                                fail(if (e.code == 429) e.message else "That code is wrong or has expired")
                             } catch (e: Exception) {
                                 fail(e.message)
                             }
@@ -269,8 +241,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
             onClose = { webOpen = false },
             onCookie = { cookie ->
                 webOpen = false
-                session.cookie = cookie
-                finish(Api(session.host!!, cookie))
+                finish(store.newApi(session.host!!, cookie))
             },
         )
     }
@@ -279,6 +250,7 @@ fun SignInScreen(session: Session, onSignedIn: (Api.Me) -> Unit) {
 /** The hosted web sign-in (incl. Google OAuth). Captures handoff_session once it lands. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@SuppressLint("SetJavaScriptEnabled") // the page is the workspace's own sign-in, which needs it
 fun WebSignIn(host: String, onCookie: (String) -> Unit, onClose: () -> Unit) {
     Dialog(
         onDismissRequest = onClose,

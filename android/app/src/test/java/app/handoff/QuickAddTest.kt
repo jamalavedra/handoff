@@ -80,21 +80,6 @@ class QuickAddTest {
     }
 
     @Test
-    fun groupsByDue() {
-        fun t(id: String, due: String? = null) = TaskItem(id = id, title = id, status = "open", due = due)
-        val tasks = listOf(
-            t("a", "2026-10-20"), t("b"), t("c", "2026-10-13"), t("d", "2026-10-01"),
-            t("e", "2026-10-14"), t("f", "2026-10-12"), t("g"), t("h", "2026-10-13"),
-        )
-        assertEquals(
-            listOf("overdue" to "df", "today" to "ch", "upcoming" to "ea", "none" to "bg"),
-            groupByDue(tasks, today).map { it.key to it.tasks.joinToString("") { x -> x.id } },
-        )
-        assertEquals(listOf("none"), groupByDue(listOf(t("x")), today).map { it.key })
-        assertEquals(emptyList<DueSection>(), groupByDue(emptyList(), today))
-    }
-
-    @Test
     fun repeats() {
         val p = parse("Water plants every day")
         assertEquals(Parsed(title = "Water plants", due = "2026-10-13", repeat = "daily"), p)
