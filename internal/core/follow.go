@@ -173,6 +173,8 @@ func changeText(kind string, data map[string]any) string {
 			return with("Archived it", str("reason"))
 		}
 		return with("Marked it done", str("reason"))
+	case "note_commented":
+		return "Commented on it"
 	case "claimed":
 		return "Started working on it"
 	case "released":

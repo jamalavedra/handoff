@@ -49,6 +49,18 @@ func (c *call) notifyComment(to *Member, kind, taskID, commentID, text string) e
 	return err
 }
 
+// notifyNote tells a person they were mentioned in a comment on a note.
+func (c *call) notifyNote(to *Member, noteID, text string) error {
+	var push bool
+	err := c.tx.QueryRow(c.ctx, `INSERT INTO notifications (org_id, member_id, kind, note_id, actor_id, excerpt, push_after)
+		VALUES ($1, $2, 'mention', $3, $4, $5, CASE WHEN $6 AND EXISTS (SELECT 1 FROM devices WHERE member_id = $2) THEN now() END)
+		RETURNING push_after IS NOT NULL`, c.p.Org.ID, to.ID, noteID, c.p.Member.ID, excerpt(text), c.s.pushOn()).Scan(&push)
+	if push {
+		c.after = append(c.after, c.s.wakePush)
+	}
+	return err
+}
+
 // notifyDone tells a person that the workspace's agent finished what they asked for. Agents never
 // get it: they don't wait on the agent, and it would reach their webhooks.
 func (c *call) notifyDone(to *Member, taskID, commentID, text string) error {

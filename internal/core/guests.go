@@ -54,7 +54,7 @@ var guestBlocks = []string{imagesPlugin.kind, mapPlugin.kind, routePlugin.kind, 
 func guestView(d TaskDetailOut) TaskDetailOut {
 	out := TaskDetailOut{Task: guestTask(d.Task), Comments: []CommentOut{}, Events: []EventOut{}, Here: d.Here}
 	for _, co := range d.Comments {
-		g := CommentOut{ID: co.ID, Author: co.Author, Body: co.Body, CreatedAt: co.CreatedAt, EditedAt: co.EditedAt, Reactions: co.Reactions, ReplyTo: co.ReplyTo}
+		g := CommentOut{ID: co.ID, Author: co.Author, Body: co.Body, CreatedAt: co.CreatedAt, EditedAt: co.EditedAt, Reactions: co.Reactions, ReplyTo: co.ReplyTo, Passage: co.Passage}
 		for _, b := range co.Blocks {
 			if slices.Contains(guestBlocks, b.Type) {
 				g.Blocks = append(g.Blocks, b)

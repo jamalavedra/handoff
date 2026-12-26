@@ -269,8 +269,8 @@ func (s *Service) DeliverPush(ctx context.Context) {
 }
 
 type pushJob struct {
-	id                                 int64
-	member, kind, task, actor, excerpt string
+	id                                       int64
+	member, kind, task, note, actor, excerpt string
 }
 
 // claimPushes takes a workspace's waiting pushes for 5 minutes, which covers sending them with retries.
@@ -283,13 +283,13 @@ func (s *Service) claimPushes(ctx context.Context, org string) []pushJob {
 		}
 		rows, err := tx.Query(ctx, `UPDATE notifications SET push_after = now() + interval '5 minutes' WHERE id IN
 				(SELECT id FROM notifications WHERE push_after <= now() ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
-			RETURNING id, member_id::text, kind, task_id, actor_id::text, excerpt`)
+			RETURNING id, member_id::text, kind, coalesce(task_id, ''), coalesce(note_id, ''), actor_id::text, excerpt`)
 		if err != nil {
 			return err
 		}
 		jobs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (pushJob, error) {
 			var j pushJob
-			return j, r.Scan(&j.id, &j.member, &j.kind, &j.task, &j.actor, &j.excerpt)
+			return j, r.Scan(&j.id, &j.member, &j.kind, &j.task, &j.note, &j.actor, &j.excerpt)
 		})
 		return err
 	})
@@ -303,10 +303,19 @@ type device struct {
 	token, platform, environment string
 }
 
-// pushMessage is what a phone shows, and the {task, kind} its app opens.
+// pushMessage is what a phone shows, and the {task, kind} its app opens. One about a note has an empty
+// task and its note's id besides.
 type pushMessage struct {
-	ID                      int64
-	Title, Body, Task, Kind string
+	ID                            int64
+	Title, Body, Task, Kind, Note string
+}
+
+func (m pushMessage) data() map[string]string {
+	d := map[string]string{"task": m.Task, "kind": m.Kind}
+	if m.Note != "" {
+		d["note"] = m.Note
+	}
+	return d
 }
 
 func (s *Service) pushOne(ctx context.Context, org *Org, j pushJob) {
@@ -338,20 +347,32 @@ func (s *Service) pushOne(ctx context.Context, org *Org, j pushJob) {
 // preparePush writes the message and lists the phones it goes to: none when the person can't see the
 // task any more, doesn't want this kind, has quiet hours, or has the task open.
 func (s *Service) preparePush(ctx context.Context, org *Org, j pushJob) (pushMessage, []device, error) {
-	msg := pushMessage{ID: j.id, Task: j.task, Kind: j.kind}
+	msg := pushMessage{ID: j.id, Task: j.task, Kind: j.kind, Note: j.note}
 	var out []device
 	p, err := s.Principal(ctx, org, j.member, "push")
 	if err != nil {
 		return msg, nil, err
 	}
 	err = s.runShared(ctx, p, func(c *call) error {
-		t, err := c.getTask(j.task, false, false)
-		if err != nil {
-			return err
-		}
 		actor := c.ref(j.actor)
-		if j.kind == "assigned" && t.WaitingOn == j.member && actor.Kind == "agent" {
-			msg.Kind, j.excerpt = "input", excerpt(oneLine(t.AgentNote))
+		open := `SELECT EXISTS (SELECT 1 FROM presence WHERE task_id = $1 AND member_id = $2 AND here_until > now())`
+		about, title := j.task, ""
+		if j.note != "" {
+			n, err := c.getNote(j.note, false, false)
+			if err != nil {
+				return err
+			}
+			about, title = j.note, n.Title
+			open = `SELECT EXISTS (SELECT 1 FROM note_presence WHERE note_id = $1 AND member_id = $2 AND here_until > now())`
+		} else {
+			t, err := c.getTask(j.task, false, false)
+			if err != nil {
+				return err
+			}
+			title = t.Title
+			if j.kind == "assigned" && t.WaitingOn == j.member && actor.Kind == "agent" {
+				msg.Kind, j.excerpt = "input", excerpt(oneLine(t.AgentNote))
+			}
 		}
 		if !slices.Contains(pushKinds, msg.Kind) {
 			return nil
@@ -361,12 +382,12 @@ func (s *Service) preparePush(ctx context.Context, org *Org, j pushJob) (pushMes
 			return err
 		}
 		var here bool
-		if err := c.tx.QueryRow(c.ctx, `SELECT EXISTS (SELECT 1 FROM presence WHERE task_id = $1 AND member_id = $2 AND here_until > now())`, t.ID, p.Member.ID).Scan(&here); err != nil || here {
+		if err := c.tx.QueryRow(c.ctx, open, about, p.Member.ID).Scan(&here); err != nil || here {
 			return err
 		}
 		msg.Title = fmt.Sprintf(map[string]string{"mention": "%s mentioned you", "assigned": "%s gave you a task", "input": "%s needs your input",
 			"approval": "%s needs your approval", "agent_done": "%s finished what you asked"}[msg.Kind], actor.Name)
-		msg.Body = t.Title
+		msg.Body = title
 		if msg.Kind != "assigned" && j.excerpt != "" {
 			msg.Body += "\n" + j.excerpt
 		}
@@ -439,8 +460,11 @@ func (s *Service) sendAPNS(ctx context.Context, d device, msg pushMessage) (gone
 	if d.environment == "sandbox" {
 		host = "https://api.sandbox.push.apple.com"
 	}
-	body, _ := json.Marshal(map[string]any{"task": msg.Task, "kind": msg.Kind, "aps": map[string]any{
-		"alert": map[string]string{"title": msg.Title, "body": msg.Body}, "sound": "default", "thread-id": msg.Task}})
+	payload := map[string]any{"aps": map[string]any{"alert": map[string]string{"title": msg.Title, "body": msg.Body}, "sound": "default", "thread-id": msg.Task + msg.Note}}
+	for k, v := range msg.data() {
+		payload[k] = v
+	}
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/3/device/"+d.token, bytes.NewReader(body))
 	if err != nil {
 		return false, false, err
@@ -477,7 +501,7 @@ func (s *Service) sendFCM(ctx context.Context, d device, msg pushMessage) (gone,
 		return false, true, err
 	}
 	body, _ := json.Marshal(map[string]any{"message": map[string]any{
-		"token": d.token, "data": map[string]string{"task": msg.Task, "kind": msg.Kind},
+		"token": d.token, "data": msg.data(),
 		"notification": map[string]string{"title": msg.Title, "body": msg.Body},
 		"android": map[string]any{"priority": "HIGH", "ttl": fmt.Sprintf("%ds", int(pushExpiry.Seconds())),
 			"notification": map[string]string{"tag": strconv.FormatInt(msg.ID, 10)}},

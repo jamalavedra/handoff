@@ -2,6 +2,7 @@ import type { Block } from "./blocks";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import type { ActivityStep } from "./activity";
+import type { Passage } from "./passage";
 import type { Todo, TodoProgress } from "./todos";
 
 export function cn(...inputs: ClassValue[]) {
@@ -157,7 +158,7 @@ export type Reaction = { emoji: string; count: number; mine?: boolean; by: strin
 export type Lookup = { source: string; tool: string; query?: string; failed?: boolean };
 // ReplyRef is the message a comment replies to: the quoted part, or its start.
 export type ReplyRef = { id: string; author?: MemberRef; excerpt: string; quoted?: boolean; deleted?: boolean };
-export type Comment = { id: string; author: MemberRef; on_behalf_of?: MemberRef; body: string; created_at: string; edited_at?: string; reactions?: Reaction[]; lookups?: Lookup[]; activity?: ActivityStep[]; options?: string[]; blocks?: Block[]; reply_to?: ReplyRef };
+export type Comment = { id: string; author: MemberRef; on_behalf_of?: MemberRef; body: string; created_at: string; edited_at?: string; reactions?: Reaction[]; lookups?: Lookup[]; activity?: ActivityStep[]; options?: string[]; blocks?: Block[]; reply_to?: ReplyRef; passage?: Passage };
 
 // Attachment is a file on a task or note; its bytes are at /api/files/{id}.
 export type Attachment = { id: string; name: string; content_type: string; size: number; created_by?: MemberRef; created_at: string };

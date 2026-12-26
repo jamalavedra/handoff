@@ -17,7 +17,7 @@ const verbs: Record<string, string> = {
   todos_added: "added todos to", todo_updated: "changed a todo on", todo_removed: "removed a todo from",
   file_added: "attached a file to", file_removed: "deleted a file from",
   reverted: "reverted a change to",
-  note_created: "wrote a note", note_updated: "updated a note", note_trashed: "trashed a note", note_restored: "restored a note",
+  note_created: "wrote a note", note_updated: "updated a note", note_commented: "commented on a note", note_comment_deleted: "deleted a comment on a note", note_trashed: "trashed a note", note_restored: "restored a note",
 };
 
 // Keys in an update's data that say how, not what.

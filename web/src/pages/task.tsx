@@ -9,6 +9,7 @@ import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RelatedTasks } from "../components/related";
 import { TakeOver } from "../components/leaving";
+import { PassageText, setPassageDraft } from "../components/passage";
 import { FollowButton } from "../components/follow";
 import { Presence } from "../components/presence";
 import { ShareDialog, SharedWith } from "../components/share";
@@ -359,7 +360,7 @@ function TaskView({ id }: { id: string }) {
       {/* A task is one page: its text, then its todos straight after, in the same type. -mx-2/px-2
           line the frame up with the rows' padding. */}
       <div className={cn("-mx-2 mb-2 rounded-lg px-2", agentOnIt(t, here) && "agent-border")}>
-        <div className="mb-1"><TaskText key={t.id} id={t.id} body={t.body ?? ""} disabled={locked} onSave={(body) => update.mutateAsync({ id: t.id, body, body_mode: "replace", confirm: true })} /></div>
+        <div className="mb-1"><PassageText on={t.id} onPick={locked ? undefined : (p) => { setPassageDraft(t.id, p); assistant.openTaskChat(); }}><TaskText key={t.id} id={t.id} body={t.body ?? ""} disabled={locked} onSave={(body) => update.mutateAsync({ id: t.id, body, body_mode: "replace", confirm: true })} /></PassageText></div>
         <Todos key={`todos-${t.id}`} task={t.id} todos={t.todos ?? []} disabled={locked} />
       </div>
       {!locked && <Attachments key={`files-${t.id}`} parent={{ task: t.id }} />}
