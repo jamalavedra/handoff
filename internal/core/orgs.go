@@ -50,6 +50,14 @@ func (s *Service) OrgByID(ctx context.Context, id string) (*Org, error) {
 	return scanOrg(s.DB.Pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1`, id))
 }
 
+// OrgURL is where people open a workspace: its own domain if it has one.
+func (s *Service) OrgURL(o *Org) string {
+	if o.CustomDomain != "" {
+		return s.Cfg.URLForHost(o.CustomDomain)
+	}
+	return s.Cfg.OrgURL(o.Slug)
+}
+
 // Reserved slugs can't be taken by a workspace.
 var reserved = []string{"www", "app", "api", "admin", "mail", "auth", "login", "signup", "static", "docs", "status", "mcp"}
 
@@ -135,16 +143,27 @@ func (s *Service) EnsureSingleOrg(ctx context.Context, adminEmail string) error 
 	return err
 }
 
-// CanSignIn reports, without changing anything, whether this email may get a sign-in link:
-// an invited or active member, or an address on the workspace's allowed domain.
+// CanSignIn reports, without changing anything, whether this email may sign in with a link (or Google):
+// an invited or active member, or an address on a domain whose people may join or ask to. Where company
+// sign-in is required, only admins and guests may.
 func (s *Service) CanSignIn(ctx context.Context, org *Org, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	return s.DB.InOrg(ctx, org.ID, func(tx pgx.Tx) error {
-		var status string
-		err := tx.QueryRow(ctx, `SELECT status FROM members WHERE kind = 'human' AND lower(email) = $1`, email).Scan(&status)
+		var status, role string
+		var required bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_sign_in WHERE required)`).Scan(&required); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT status, role FROM members WHERE kind = 'human' AND lower(email) = $1`, email).Scan(&status, &role)
+		if required && role != "admin" && role != roleGuest && (err == nil || errors.Is(err, pgx.ErrNoRows)) {
+			return errf(ErrForbidden, "%s signs in with their company account", email)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			_, domain, _ := strings.Cut(email, "@")
-			if org.AllowedEmailDomain == "" || domain != org.AllowedEmailDomain {
+			joining, err := domainJoining(ctx, tx, email)
+			if err != nil {
+				return err
+			}
+			if joining != "open" && joining != "ask" {
 				return errf(ErrForbidden, "%s isn't a member of this workspace; ask an admin to invite you", email)
 			}
 			return nil
@@ -159,16 +178,26 @@ func (s *Service) CanSignIn(ctx context.Context, org *Org, email string) error {
 	})
 }
 
-// MemberForLogin finds (or, for allowed email domains, creates) the human with this email.
+// MemberForLogin finds the human with this email. Someone new is added if their email domain is open to
+// join, or else an admin is asked (ErrAsked).
 func (s *Service) MemberForLogin(ctx context.Context, org *Org, email, name string) (*Member, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var m *Member
+	var asked, news bool
 	err := s.DB.InOrg(ctx, org.ID, func(tx pgx.Tx) error {
 		var err error
 		m, err = scanMember(tx.QueryRow(ctx, `SELECT `+memberCols+` FROM members WHERE kind = 'human' AND lower(email) = $1`, email))
 		if errors.Is(err, pgx.ErrNoRows) {
-			_, domain, _ := strings.Cut(email, "@")
-			if org.AllowedEmailDomain == "" || domain != org.AllowedEmailDomain {
+			var joining string
+			joining, err = domainJoining(ctx, tx, email)
+			switch {
+			case err != nil:
+				return err
+			case joining == "ask":
+				asked = true
+				news, err = askToJoin(ctx, tx, org.ID, email, name)
+				return err
+			case joining != "open":
 				return errf(ErrForbidden, "%s isn't a member of this workspace; ask an admin to invite you", email)
 			}
 			if name == "" {
@@ -193,6 +222,12 @@ func (s *Service) MemberForLogin(ctx context.Context, org *Org, email, name stri
 		}
 		return err
 	})
+	if err == nil && asked {
+		if news {
+			s.tellAdmins(ctx, org, email)
+		}
+		return nil, errf(ErrAsked, "an admin has to let you in; they've been asked")
+	}
 	return m, err
 }
 

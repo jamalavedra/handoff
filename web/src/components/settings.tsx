@@ -86,7 +86,7 @@ export function Switch({ checked, disabled, onChange, label }: { checked: boolea
 
 // ConfirmButton is every "disconnect", "remove" and "revoke": a quiet outline button that asks first,
 // in a dialog that says what happens, and shows the action running until it's done.
-export function ConfirmButton({ icon: Icon, label, title, description, confirmLabel, pendingLabel, onConfirm, size = "sm", className }: {
+export function ConfirmButton({ icon: Icon, label, title, description, confirmLabel, pendingLabel, onConfirm, size = "sm", className, children }: {
   icon?: LucideIcon;
   label: string;
   title: string;
@@ -96,6 +96,7 @@ export function ConfirmButton({ icon: Icon, label, title, description, confirmLa
   onConfirm: () => Promise<unknown>;
   size?: "sm" | "xs";
   className?: string;
+  children?: React.ReactNode; // more to choose before confirming
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -109,13 +110,13 @@ export function ConfirmButton({ icon: Icon, label, title, description, confirmLa
       >
         {Icon && <Icon />}{label}
       </Button>
-      <ConfirmDialog open={open} onOpenChange={setOpen} title={title} description={description} confirmLabel={confirmLabel ?? label} pendingLabel={pendingLabel} onConfirm={onConfirm} />
+      <ConfirmDialog open={open} onOpenChange={setOpen} title={title} description={description} confirmLabel={confirmLabel ?? label} pendingLabel={pendingLabel} onConfirm={onConfirm}>{children}</ConfirmDialog>
     </>
   );
 }
 
 // ConfirmDialog asks before something that can't be undone, and stays open while it runs or if it fails.
-export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, pendingLabel, onConfirm }: {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, pendingLabel, onConfirm, children }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -123,6 +124,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   confirmLabel: string;
   pendingLabel?: string;
   onConfirm: () => Promise<unknown>;
+  children?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +148,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         {error && <p className="text-sm text-red-600">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="ghost" disabled={busy} onClick={() => change(false)}>Cancel</Button>

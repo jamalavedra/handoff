@@ -8,6 +8,9 @@ import type { Here, Viewed } from "../presence";
 import { useWatch } from "../hooks/use-watch";
 import { Presence } from "../components/presence";
 import { Card, Empty, ErrorText } from "../components/app";
+import type { Passage } from "../passage";
+import { NoteComments, type NoteComment } from "../components/note-comments";
+import { PassageText } from "../components/passage";
 import { Attachments } from "../components/attachments";
 import { DocEditor } from "../components/editor";
 import { copyForAgent, undoable } from "../components/feedback";
@@ -20,7 +23,7 @@ import { EventLine } from "./tasks";
 // Notes are markdown documents inside a project: what the team knows about it. They're made from the
 // project's Notes tab, and the workspace's agent reads them as context for the project's tasks.
 
-type NoteDetail = { note: Note; events: Event[]; here?: Here[]; viewed?: Viewed[] };
+type NoteDetail = { note: Note; events: Event[]; comments: NoteComment[]; here?: Here[]; viewed?: Viewed[] };
 
 const pageSize = 100;
 
@@ -135,6 +138,14 @@ export function NotePage() {
   const q = useQuery({ queryKey: ["note", id], queryFn: () => api.tool<NoteDetail>("get_note", { id }) });
   useWatch("watch_note", id);
   const [menu, setMenu] = useState(false);
+  // The part of the note the next comment is about.
+  const [about, setAbout] = useState<Passage | null>(null);
+  useEffect(() => setAbout(null), [id]);
+  const seen = q.data?.comments.length;
+  useEffect(() => {
+    if (seen === undefined || document.hidden) return;
+    api.tool("mark_read", { note: id }).then(() => qc.invalidateQueries({ queryKey: ["inbox"] }), () => {});
+  }, [id, seen, qc]);
   const [activityOpen, setActivityOpen] = useState(false);
   const update = useMutation({
     mutationFn: (patch: { title?: string; body?: string }) => api.tool<{ note: Note }>("update_note", { id, ...patch }),
@@ -206,9 +217,10 @@ export function NotePage() {
       <ErrorText error={update.error || trash.error || restore.error} />
 
       <div className="mb-10">
-        <DocEditor key={n.id} id={n.id} body={n.body ?? ""} name={n.title} empty="Write the note…" disabled={locked} onSave={(body) => update.mutateAsync({ body })} />
+        <PassageText on={n.id} onPick={locked ? undefined : setAbout}><DocEditor key={n.id} id={n.id} body={n.body ?? ""} name={n.title} empty="Write the note…" disabled={locked} onSave={(body) => update.mutateAsync({ body })} /></PassageText>
       </div>
       {!locked && <Attachments key={`files-${n.id}`} parent={{ note: n.id }} />}
+      <NoteComments key={`comments-${n.id}`} note={n.id} comments={q.data.comments} about={about} setAbout={setAbout} locked={locked} />
 
       <Dialog open={activityOpen} onOpenChange={setActivityOpen}>
         <DialogContent className="max-h-[80dvh] overflow-y-auto rounded-2xl sm:max-w-lg">

@@ -58,11 +58,12 @@ func Hash(s string) []byte {
 
 // ---- browser sessions ----
 
-func (s *Store) CreateSession(ctx context.Context, orgID, memberID string) (string, error) {
+// CreateSession signs a member in; company says the company's own sign-in vouched for them.
+func (s *Store) CreateSession(ctx context.Context, orgID, memberID string, company bool) (string, error) {
 	tok := NewToken("")
 	err := s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, org_id, member_id, expires_at) VALUES ($1, $2, $3, $4)`,
-			Hash(tok), orgID, memberID, time.Now().Add(SessionTTL))
+		_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, org_id, member_id, expires_at, company) VALUES ($1, $2, $3, $4, $5)`,
+			Hash(tok), orgID, memberID, time.Now().Add(SessionTTL), company)
 		return err
 	})
 	return tok, err

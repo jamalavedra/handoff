@@ -7,6 +7,7 @@ import { useLive } from "../live";
 import { useWatch } from "../hooks/use-watch";
 import { Badge, Card, DuePill, Empty, ErrorText, PageHeader } from "../components/app";
 import { Presence } from "../components/presence";
+import { PassageText, setPassageDraft } from "../components/passage";
 import { TaskChat, taskQuery } from "../components/task-chat";
 import { TaskText, Todos } from "../components/todos";
 
@@ -67,7 +68,7 @@ function GuestTask({ id }: { id: string }) {
           <span className="ml-auto"><Presence here={q.data.here} /></span>
         </div>
         <h1 className="mb-3 text-2xl leading-tight font-semibold">{t.title}</h1>
-        <div className="mb-1"><TaskText id={id} body={t.body ?? ""} disabled onSave={async () => {}} /></div>
+        <div className="mb-1"><PassageText on={id} onPick={t.deleted_at ? undefined : (p) => setPassageDraft(id, p)}><TaskText id={id} body={t.body ?? ""} disabled onSave={async () => {}} /></PassageText></div>
         <Todos task={id} todos={t.todos ?? []} disabled />
       </section>
       <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] md:max-w-md md:border-l md:border-border">

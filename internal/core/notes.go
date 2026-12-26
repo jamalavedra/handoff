@@ -278,13 +278,15 @@ type NoteIDIn struct {
 type NoteDetailOut struct {
 	Note   NoteOut    `json:"note"`
 	Events []EventOut `json:"events" jsonschema:"who changed it, oldest first"`
+	// Comments are what people said about it: information, like the note itself.
+	Comments []NoteCommentOut `json:"comments" jsonschema:"oldest first"`
 	// For people: who has it open now, and when others last opened it.
 	Here   []HereOut   `json:"here,omitempty"`
 	Viewed []ViewedOut `json:"viewed,omitempty"`
 }
 
 func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteDetailOut, error) {
-	out := NoteDetailOut{Events: []EventOut{}}
+	out := NoteDetailOut{Events: []EventOut{}, Comments: []NoteCommentOut{}}
 	err := s.run(ctx, p, func(c *call) error {
 		r, err := c.getNote(in.ID, true, false)
 		if err != nil {
@@ -295,6 +297,9 @@ func (s *Service) GetNote(ctx context.Context, p *Principal, in NoteIDIn) (NoteD
 			if err := c.markSeen("note", r.ID); err != nil {
 				return err
 			}
+		}
+		if out.Comments, err = c.noteComments(r); err != nil {
+			return err
 		}
 		if out.Here, err = c.here("note_presence", "note_id", r.ID); err != nil {
 			return err
@@ -351,14 +356,16 @@ func (c *call) listNotes(in ListNotesIn) ([]*noteRow, error) {
 		}
 		add(" AND n.project_id = $%d", pr.ID)
 	}
-	order := ""
+	const order = "n.updated_at DESC, n.id"
+	limit, offset := clampLimit(in.Limit, 50, 200), max(in.Offset, 0)
 	if q := strings.TrimSpace(in.Query); q != "" {
-		match, rank := matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "n.id", "n.title", "n.body")
-		where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
-		order = rank + " + " + fmt.Sprintf(seenBoost, "note", "n") + " DESC, "
+		ids, err := c.bestMatches("notes", "n", q, where, true, order, args, limit, offset)
+		if err != nil {
+			return nil, err
+		}
+		return c.queryNotes("n.id = ANY($1) ORDER BY array_position($1, n.id)", ids)
 	}
-	add(" ORDER BY "+order+"n.updated_at DESC, n.id LIMIT $%d", clampLimit(in.Limit, 50, 200))
-	add(" OFFSET $%d", max(in.Offset, 0))
+	where += fmt.Sprintf(" ORDER BY %s LIMIT %d OFFSET %d", order, limit, offset)
 	return c.queryNotes(where, args...)
 }
 

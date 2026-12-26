@@ -24,6 +24,7 @@ import { useMe } from "../main";
 import { SettingsHeader } from "./settings";
 import { Board } from "./board";
 import { TableView } from "./table";
+import { FollowButton } from "../components/follow";
 import { PinProject } from "../components/sidebar";
 import { TaskLink } from "../components/tasklink";
 import { completedText, patchTask, reopen, undoableClose, useChangeFlash, useTriageReveal } from "../components/feedback";
@@ -343,6 +344,7 @@ function ProjectView({ id, page }: { id: string; page?: SavedView }) {
       <PageHeader title={page?.name ?? (p ? projectName(p) : "Project")}>
         {page && <PageMenu page={page} />}
         {p && !page && <PinProject p={p} />}
+        {p && !page && <FollowButton kind="project" id={p.id} />}
         {p && !page && <EmojiPicker value={p.emoji ?? ""} onChange={(emoji) => setEmoji.mutate(emoji)} label="Project emoji" />}
         {notesTab ? <NewNote project={id} /> : <TaskToolbar view={view} layouts={["list", "board", "table"]} query={query} onQuery={setQuery} properties={properties} people={people} onEdit={p ? () => setEditing(true) : undefined} onEditProperties={p ? () => setEditingProperties(true) : undefined} onSavePage={page ? undefined : () => setSaving(true)} />}
       </PageHeader>

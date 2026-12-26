@@ -110,7 +110,7 @@ function AutomationRow({ t, agent }: { t: Task; agent?: Member }) {
         </span>
       </TaskLink>
       <div className="flex shrink-0 items-center gap-2">
-        {t.paused ? <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-muted-foreground">Paused</span> : t.due && <span className="flex items-center gap-1.5"><span className="hidden text-xs text-muted-foreground @lg:inline">Next</span><DuePill due={t.due} /></span>}
+        {t.orphaned ? <TaskLink id={t.id} className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">Take over</TaskLink> : t.paused ? <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-muted-foreground">Paused</span> : t.due && <span className="flex items-center gap-1.5"><span className="hidden text-xs text-muted-foreground @lg:inline">Next</span><DuePill due={t.due} /></span>}
         {t.assignee?.kind === "agent" && (
           <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={run.isPending} onClick={() => run.mutate()} aria-label={`Run ${t.title} now`} title={`Run the upcoming occurrence now (${t.assignee.name}); the next one stays on schedule`}>
             <Play className="size-3.5" /><span className="hidden @lg:inline">Run now</span>

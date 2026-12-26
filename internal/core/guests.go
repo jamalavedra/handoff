@@ -54,7 +54,7 @@ var guestBlocks = []string{imagesPlugin.kind, mapPlugin.kind, routePlugin.kind, 
 func guestView(d TaskDetailOut) TaskDetailOut {
 	out := TaskDetailOut{Task: guestTask(d.Task), Comments: []CommentOut{}, Events: []EventOut{}, Here: d.Here}
 	for _, co := range d.Comments {
-		g := CommentOut{ID: co.ID, Author: co.Author, Body: co.Body, CreatedAt: co.CreatedAt, EditedAt: co.EditedAt, Reactions: co.Reactions, ReplyTo: co.ReplyTo}
+		g := CommentOut{ID: co.ID, Author: co.Author, Body: co.Body, CreatedAt: co.CreatedAt, EditedAt: co.EditedAt, Reactions: co.Reactions, ReplyTo: co.ReplyTo, Passage: co.Passage}
 		for _, b := range co.Blocks {
 			if slices.Contains(guestBlocks, b.Type) {
 				g.Blocks = append(g.Blocks, b)
@@ -132,8 +132,12 @@ func (s *Service) ShareTask(ctx context.Context, p *Principal, in ShareTaskIn) (
 				m = x
 			}
 		}
+		joining, err := domainJoining(c.ctx, c.tx, email)
+		if err != nil {
+			return err
+		}
 		switch {
-		case m == nil && domain == p.Org.AllowedEmailDomain:
+		case m == nil && joining == "open":
 			return errf(ErrInvalid, "anyone at %s can join the workspace; send them the task's link instead", domain)
 		case m != nil && m.Status == "revoked" && m.Role != roleGuest && !p.IsAdmin():
 			return errf(ErrForbidden, "%s was removed from the workspace; ask an admin to share this with them", email)
@@ -207,6 +211,7 @@ func (s *Service) UnshareTask(ctx context.Context, p *Principal, in UnshareTaskI
 			`UPDATE members m SET status = 'revoked' WHERE m.id::text = $1 AND m.role = 'guest' AND $2 <> ''
 				AND NOT EXISTS (SELECT 1 FROM task_shares s WHERE s.org_id = m.org_id AND s.member_id = m.id AND s.revoked_at IS NULL)`,
 			`DELETE FROM sessions s USING members m WHERE m.id = s.member_id AND m.id::text = $1 AND m.status = 'revoked' AND $2 <> ''`,
+			`DELETE FROM devices d USING members m WHERE m.id = d.member_id AND m.id::text = $1 AND m.status = 'revoked' AND $2 <> ''`,
 			`DELETE FROM presence WHERE member_id::text = $1 AND task_id = $2`,
 		} {
 			if _, err := c.tx.Exec(c.ctx, q, in.Member, r.ID); err != nil {

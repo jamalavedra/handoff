@@ -124,7 +124,7 @@ func (c *call) renotify(r *commentRow, body string) error {
 		WHERE comment_id = $1::uuid`, r.id, excerpt(firstLine(body)), excerpt(body)); err != nil {
 		return err
 	}
-	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text FROM notifications WHERE comment_id = $1::uuid`, r.id)
+	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text FROM notifications WHERE comment_id = $1::uuid AND kind <> 'followed'`, r.id)
 	if err != nil {
 		return err
 	}

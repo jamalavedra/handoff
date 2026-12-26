@@ -18,7 +18,7 @@ import (
 
 // guestTools is everything a guest may call. A tool added to the registry is closed to guests unless
 // it's marked Guest there and listed here: do both only if it reaches nothing but shared tasks.
-var guestTools = []string{"comment", "get_task", "react", "shared_tasks", "watch_task"}
+var guestTools = []string{"comment", "get_task", "react", "register_device", "shared_tasks", "unregister_device", "watch_task"}
 
 // guestFixture is a workspace with one shared and one hidden task, and a browser signed in as each side.
 type guestFixture struct {

@@ -127,6 +127,7 @@ func ensureAppRole(ctx context.Context, conn *pgx.Conn) error {
 		`GRANT USAGE ON SCHEMA public TO ` + AppRole,
 		`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ` + AppRole,
 		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ` + AppRole,
+		`GRANT EXECUTE ON FUNCTION search_bodies(text, text) TO ` + AppRole,
 		`REVOKE UPDATE, DELETE, TRUNCATE ON events, schema_migrations FROM ` + AppRole,
 	}
 	for _, s := range stmts {

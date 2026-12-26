@@ -231,7 +231,8 @@ func (s *Service) replyOne(ctx context.Context, j replyJob) {
 			return err
 		}
 		// The conversation up to and including the message that asked.
-		rows, err = tx.Query(ctx, `SELECT c.author_id::text, m.name || CASE WHEN m.role = 'guest' THEN ' (guest)' ELSE '' END, m.kind, c.body,
+		rows, err = tx.Query(ctx, `SELECT c.author_id::text, m.name || CASE WHEN m.role = 'guest' THEN ' (guest)' ELSE '' END, m.kind,
+				coalesce('(about this part of the task''s text: “' || c.passage || '”) ', '') || c.body,
 				coalesce(rc.author_id::text, ''), coalesce(rm.name, ''),
 				CASE WHEN rc.deleted_at IS NULL THEN coalesce(c.quote, left(rc.body, 300), '') ELSE $3 END
 			FROM comments c

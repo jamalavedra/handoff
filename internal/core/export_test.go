@@ -19,3 +19,8 @@ func AgeAppTools(t *testing.T, s *Service, p *Principal, by time.Duration) {
 		t.Fatal(err)
 	}
 }
+
+// HandBack gives a task to a person as the agent does when it needs their input.
+func HandBack(s *Service, agent *Principal, task string, person *Member) error {
+	return s.handBack(context.Background(), agent, task, person)
+}

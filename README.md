@@ -15,7 +15,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Projects** are company-wide or private, with a list, a board and a table. Give one its own **properties** (select, multi-select, person, date, text, number) to track customers or candidates, and save **views** of it for yourself or everyone; agents read and set the same properties.
 - **Import** a CSV file, a to-do list app's CSV export or a board app's JSON export from the Projects page: it shows what it will make first, keeps due dates, sections, labels, steps and what's finished, and is safe to run twice.
 - **Today** lists what's due or overdue for you across projects, and any filtered list can be saved as a page in your sidebar. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
-- **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages.
+- **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages. **Comment on a passage** by selecting it in a task's text or a note: the quote leads back to it, and says so when the text has changed since.
 - **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents, the workspace’s own included, can list them and read text files and PDFs.
 - **Copy for agent** on a task, note or message copies a short block any connected agent can act on.
 - **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
@@ -23,6 +23,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Guests**: share one task with someone outside the workspace by email. They sign in with a link, see that task's text, todos and chat and can write in the chat, and see nothing else. Take it back at any time; admins see every guest under Settings.
 - **Presence**: who is looking at a task or note right now, and when others last opened it.
 - A new workspace starts with a note and a few **example tasks**, which clear in one click.
+- **Push notifications** on the phone apps for what is meant for you: a mention, a task given to you, an agent that needs your answer or approval, or finished what you asked. Choose the kinds and your quiet hours; nothing is sent while you have the task open.
+- **Follow** a task or project to hear about every change in your notifications, or **mute** it to keep only what is meant for you. An optional **daily email** sums up what's unread.
 
 **The workspace's agent**
 - An admin picks an agent and any OpenAI-compatible model (a provider, a gateway like OpenRouter, or a local server). It then:
@@ -43,6 +45,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - Everyone also gets a private **assistant** (⌘J) that acts as that agent for them and can only see and change what they can.
 
 **For agents and admins**
+- **Signing in**: by email link, Google, or your **company's own accounts** through any OpenID Connect provider that marks email addresses as verified, which you can require. Prove your email domains with a DNS record, and choose for each whether people join, ask an admin, or need an invite.
+- **When someone leaves**, hand their agents and automations to someone else as you remove them; an automation left behind can be taken over from its page.
 - **Agents** connect with OAuth 2.1 (dynamic registration, PKCE) or an API key. Per agent: which projects it sees, what it may do (`read`, `create`, `update`, `close`, `delete`), and what needs a person's approval.
 - **Coordination borrowed from [beads](https://github.com/gastownhall/beads)**: a ready list, atomic claims with leases so two agents never take the same task, dependencies, and an append-only history. Beads JSONL imports and exports.
 - **Claude Code and Codex on your own computer**: `handoff bridge` keeps them on the line. Hand one a task or @mention it, and it works in the folder you chose, with live steps, a Stop button and its answer in the chat ([set it up](#agents-on-your-own-computer)).
@@ -108,13 +112,15 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 
 | Variable | |
 |---|---|
-| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. |
+| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. Searching long texts is fastest when that role is a superuser or has `BYPASSRLS` (only the search index uses it, for one workspace at a time); otherwise it works the same, more slowly. |
 | `HANDOFF_BASE_URL` | Public URL, e.g. `https://tasks.example.com`. Workspaces are `https://<slug>.tasks.example.com`. |
 | `HANDOFF_SECRET` | 32+ random characters, the same on every server and kept across restarts; the server won't start without it outside dev mode. |
 | `HANDOFF_SINGLE_ORG`, `HANDOFF_SINGLE_ORG_NAME`, `HANDOFF_ADMIN_EMAIL` | Self-host one workspace directly on `HANDOFF_BASE_URL`. |
 | `HANDOFF_ALLOW_SIGNUP` | Whether anyone can create a workspace on the apex (default: on, unless single-org). |
 | `HANDOFF_SMTP_URL`, `HANDOFF_MAIL_FROM` | Email for sign-in links and invites. Without SMTP, links are logged. |
 | `HANDOFF_GOOGLE_CLIENT_ID`, `HANDOFF_GOOGLE_CLIENT_SECRET` | Optional Google sign-in; redirect URI `<HANDOFF_BASE_URL>/auth/google/callback`. |
+| `HANDOFF_APNS_KEY`, `HANDOFF_APNS_KEY_ID`, `HANDOFF_APNS_TEAM_ID`, `HANDOFF_APNS_TOPIC` | Optional push notifications for the iOS app: the text of a `.p8` key from Apple (`\n` may stand for line breaks), its id, your team id and the app's bundle id. |
+| `HANDOFF_FCM_SERVICE_ACCOUNT`, `HANDOFF_FCM_APP_ID`, `HANDOFF_FCM_API_KEY`, `HANDOFF_FCM_SENDER_ID` | Optional push notifications for the Android app: the JSON of a Firebase service account key on one line, and the app id, API key and sender id of the Firebase project's Android app. |
 | `HANDOFF_COMPOSIO_API_KEY` | Optional [Composio](https://composio.dev) project key. Turns on Settings → Apps, where each person connects their own Gmail, Google Calendar, Drive, Slack, GitHub, Notion or Linear. The agent reads them when it works for that person; anything it would send, post or create (an email, a message, an event, an issue) waits as a card until that person taps to approve it, and they can rewrite its words on the card first. |
 | `HANDOFF_COMPOSIO_X_AUTH_CONFIG` | Optional. The id of a Composio auth config for X, made with your own X developer app (Composio has no shared one). Adds X to Settings → Apps: reading mentions and profiles, and posts and direct messages on approval. |
 | `HANDOFF_MAIL_DOMAIN`, `HANDOFF_MAIL_SECRET` | Optional, both or neither. Turn on mail to Handoff: the domain people's addresses are at, and the secret your mail provider signs with when it posts to `<HANDOFF_BASE_URL>/api/mail/inbound`. See [docs/inbound-mail.md](docs/inbound-mail.md). |

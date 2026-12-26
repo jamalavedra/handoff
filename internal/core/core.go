@@ -57,12 +57,11 @@ func IsCode(err error, code string) bool {
 }
 
 type Org struct {
-	ID                 string `json:"id"`
-	Slug               string `json:"slug"`
-	Name               string `json:"name"`
-	IDPrefix           string `json:"id_prefix"`
-	CustomDomain       string `json:"custom_domain,omitempty"`
-	AllowedEmailDomain string `json:"allowed_email_domain,omitempty"`
+	ID           string `json:"id"`
+	Slug         string `json:"slug"`
+	Name         string `json:"name"`
+	IDPrefix     string `json:"id_prefix"`
+	CustomDomain string `json:"custom_domain,omitempty"`
 }
 
 type Permissions struct {
@@ -169,6 +168,10 @@ type Service struct {
 	Cfg *config.Config
 	// OutboundHTTP, when set, replaces the client for triage models and agent webhooks (tests).
 	OutboundHTTP *http.Client
+	// SendMail sends an email; nil sends none.
+	SendMail func(to, subject, body string, headers ...string) error
+	// LookupTXT, when set, replaces DNS (tests).
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
 	// OnProgress, when set, also gets every progress payload the agent publishes (tests).
 	OnProgress func(payload []byte)
 	// OnWait, when set, is called as a call starts to wait: the server listens for what wakes it (wait.go).
@@ -182,11 +185,13 @@ type Service struct {
 	hooksBusy    sync.Map      // workspaces with a webhook round running
 	hookSlots    chan struct{} // bounds how many workspaces deliver at once
 	jobWake      chan struct{} // a background job was queued to run now
-	jobsCleaned  time.Time     // when the jobs sweep last dropped old finished jobs; the sweep's goroutine only
+	pushWake     chan struct{} // a push notification was queued
+	pushTokens   pushTokens
+	jobsCleaned  time.Time // when the jobs sweep last dropped old finished jobs; the sweep's goroutine only
 }
 
 func New(d *db.DB, cfg *config.Config) *Service {
-	return &Service{DB: d, Cfg: cfg, triageJobs: make(chan triageJob, 1024), replyJobs: make(chan replyJob, 256), hookSlots: make(chan struct{}, 8), jobWake: make(chan struct{}, 1),
+	return &Service{DB: d, Cfg: cfg, triageJobs: make(chan triageJob, 1024), replyJobs: make(chan replyJob, 256), hookSlots: make(chan struct{}, 8), jobWake: make(chan struct{}, 1), pushWake: make(chan struct{}, 1),
 		waits: waiters{open: map[string]map[chan struct{}]struct{}{}, closing: make(chan struct{})}}
 }
 
@@ -358,7 +363,10 @@ func (c *call) eventID(taskID, kind string, data map[string]any) (int64, error) 
 	var id int64
 	err := c.tx.QueryRow(c.ctx, `INSERT INTO events (org_id, task_id, actor_id, on_behalf_of, via, kind, data)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, c.p.Org.ID, tid, c.p.Member.ID, c.p.onBehalfOf(), c.p.Via, kind, b).Scan(&id)
-	return id, err
+	if err != nil {
+		return id, err
+	}
+	return id, c.tellFollowers(taskID, kind, data)
 }
 
 // MemberRef is how other members appear in outputs.

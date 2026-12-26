@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { useMe } from "../main";
+import { RemoveMember } from "../components/leaving";
+import { SignInSettings } from "../components/sign-in-settings";
 import { useGuests, useUnshare } from "../components/share";
 import { TaskLink } from "../components/tasklink";
 import { SettingsHeader } from "./settings";
@@ -20,13 +22,13 @@ export function AdminPage() {
   const members = useQuery({ queryKey: ["members"], queryFn: () => api.tool<{ members: Member[] }>("list_members") });
   const invalidate = useInvalidate();
   const [inv, setInv] = useState({ email: "", role: "member" });
-  const [org, setOrg] = useState({ name: "", custom_domain: "", allowed_email_domain: "" });
+  const [org, setOrg] = useState({ name: "", custom_domain: "" });
   useEffect(() => {
     const o = me.data?.org;
-    if (o) setOrg({ name: o.name, custom_domain: o.custom_domain ?? "", allowed_email_domain: o.allowed_email_domain ?? "" });
+    if (o) setOrg({ name: o.name, custom_domain: o.custom_domain ?? "" });
   }, [me.data]);
   const invite = useMutation({ mutationFn: () => api.tool("invite", inv), onSuccess: () => { setInv({ email: "", role: "member" }); invalidate(); } });
-  const change = useMutation({ mutationFn: (v: { id: string; role?: string; remove?: boolean }) => api.tool("update_member", v), onSuccess: invalidate });
+  const change = useMutation({ mutationFn: (v: { id: string; role: string }) => api.tool("update_member", v), onSuccess: invalidate });
   const saveOrg = useMutation({ mutationFn: () => api.tool("update_org", org), onSuccess: invalidate });
   // General settings are for admins; everyone else lands on their agents.
   if (me.data && me.data.member?.role !== "admin") return <Navigate to="/settings/agents" replace />;
@@ -50,16 +52,13 @@ export function AdminPage() {
             <div className="min-w-40 flex-1"><div className="font-medium">{m.name}</div><div className="text-xs text-muted-foreground">{m.email}</div></div>
             {m.status === "invited" && <Badge>invited</Badge>}
             <NativeSelect value={m.role} onChange={(e) => change.mutate({ id: m.id, role: e.target.value })} aria-label={`Role for ${m.name}`}><option value="member">Member</option><option value="admin">Admin</option></NativeSelect>
-            {m.id !== me.data?.member?.id && (
-              <ConfirmButton icon={UserMinus} label="Remove" title={`Remove ${m.name}?`} pendingLabel="Removing…"
-                description={<>They lose access to the workspace and their agents are disconnected. Their tasks and comments stay.</>}
-                onConfirm={() => change.mutateAsync({ id: m.id, remove: true })} />
-            )}
+            {m.id !== me.data?.member?.id && <RemoveMember m={m} people={people} />}
           </div>
         ))}
         <div className="px-4"><ErrorText error={change.error} /></div>
       </Card>
       <GuestList />
+      <SignInSettings />
       <TriageSettings agents={members.data?.members.filter((m) => m.kind === "agent" && m.status === "active") ?? []} />
       <h2 className="mb-2 text-sm font-medium text-muted-foreground">Workspace</h2>
       <Card className="p-4">
@@ -68,7 +67,6 @@ export function AdminPage() {
           <label className="font-medium">Custom domain<Input placeholder="tasks.acme.com" value={org.custom_domain} onChange={(e) => setOrg({ ...org, custom_domain: e.target.value })} />
             <span className="text-xs font-normal text-muted-foreground">Point a CNAME at {me.data?.org?.slug}.{new URL(me.data?.base_url ?? "http://x").host.split(".").slice(1).join(".")}; the certificate is issued automatically.</span>
           </label>
-          <label className="font-medium">Anyone with this email domain can join<Input placeholder="acme.com" value={org.allowed_email_domain} onChange={(e) => setOrg({ ...org, allowed_email_domain: e.target.value })} /></label>
           <Button className="self-start" type="submit">Save</Button>
           {saveOrg.isSuccess && <span className="text-xs text-green-700">Saved.</span>}
           <ErrorText error={saveOrg.error} />
