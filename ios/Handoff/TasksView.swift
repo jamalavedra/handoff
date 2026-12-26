@@ -80,7 +80,7 @@ struct TaskRow: View {
             }
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .padding(.leading, 2).padding(.trailing, 12).padding(.vertical, compact ? 6 : 0)
         .card()
         .overlay { if t.agentWorking { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hViolet.opacity(0.45), lineWidth: 1.25) } }

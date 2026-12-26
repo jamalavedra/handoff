@@ -140,9 +140,9 @@ struct Attachments: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(opening != nil)
+            .buttonStyle(.whole).disabled(opening != nil)
             if !locked, f.created_by?.id == session.meID || session.me?.member?.role == "admin" {
-                Button { deleting = f } label: { Image(systemName: "trash").font(.footnote).foregroundStyle(Color.hMutedFg).frame(width: 44, height: 44) }.accessibilityLabel("Delete \(f.name)")
+                Button { deleting = f } label: { Image(systemName: "trash").font(.footnote).foregroundStyle(Color.hMutedFg).frame(width: 44, height: 44) }.buttonStyle(.whole).accessibilityLabel("Delete \(f.name)")
             }
         }
     }

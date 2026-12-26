@@ -41,7 +41,7 @@ struct AutomationRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.whole)
             HStack(spacing: 8) {
                 if agent { action("Run now", "play") { await run() } }
                 action(t.paused == true ? "Turn on" : "Pause", t.paused == true ? "repeat" : "pause") { await pause(t.paused != true) }
@@ -54,7 +54,7 @@ struct AutomationRow: View {
 
     private func action(_ name: String, _ icon: String, _ go: @escaping () async -> Void) -> some View {
         Button { Job { busy = true; await go(); busy = false } } label: { Label(name, systemImage: icon).pill().frame(minHeight: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain).disabled(busy).accessibilityLabel("\(name): \(t.title)")
+            .buttonStyle(.whole).disabled(busy).accessibilityLabel("\(name): \(t.title)")
     }
     private func run() async {
         if let r: MessageOut = await session.act({ c in try await c.tool("run_automation", ["id": t.id]) }) { session.toast = Toast(text: r.message ?? "Started"); open = true }
@@ -81,7 +81,7 @@ struct Runs: View {
                     if let n = r.note, !n.isEmpty { Text(n).font(.footnote) }
                     if !r.steps.isEmpty { StepsView(steps: r.steps) }
                     ForEach([r.task] + r.touched.filter { $0.id != r.task.id }) { t in
-                        NavigationLink(value: Route.task(t.id)) { Text(t.title).font(.footnote).underline().lineLimit(1).frame(minHeight: 32) }.buttonStyle(.plain)
+                        NavigationLink(value: Route.task(t.id)) { Text(t.title).font(.footnote).underline().lineLimit(1).frame(minHeight: 32) }.buttonStyle(.whole)
                     }
                 }
             }

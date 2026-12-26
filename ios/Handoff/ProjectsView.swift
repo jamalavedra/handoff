@@ -39,7 +39,7 @@ struct ProjectsView: View {
             .frame(minHeight: 52).padding(.horizontal, 12).card()
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .contextMenu {
             if let s = sidebar.value {
                 Button(s.isPinned(p.id) ? "Unpin" : "Pin to the top", systemImage: s.isPinned(p.id) ? "pin.slash" : "pin") { change { $0.togglePin(p.id) } }
@@ -114,7 +114,7 @@ struct ProjectView: View {
     }
 
     private func choice(_ label: String, _ value: String) -> some View {
-        Button(label) { tab = value }.buttonStyle(.plain)
+        Button(label) { tab = value }.buttonStyle(.whole)
             .foregroundStyle(tab == value ? Color.hBg : Color.hFg.opacity(0.8)).pill(tab == value ? .hFg : .hAccent)
             .frame(minHeight: 44).accessibilityAddTraits(tab == value ? .isSelected : [])
     }

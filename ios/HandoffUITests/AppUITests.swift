@@ -230,10 +230,12 @@ final class AppUITests: XCTestCase {
         shot("widget search")
         tap(home.collectionViews.cells.matching(NSPredicate(format: "label CONTAINS 'Handoff'")).firstMatch)
         shot("widget gallery")
+        let before = server.called("search_tasks").count
         tap(home.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch)
+        // The Home Screen doesn't say what's in a widget, but only a signed-in one can ask for its list.
+        eventually("the widget reads today's tasks") { server.called("search_tasks").dropFirst(before).contains { $0["due_before"] != nil } }
         RunLoop.current.run(until: .now + 3)
         shot("widget placed")
-        XCTAssertTrue(home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Reply to the press questions'")).firstMatch.waitForExistence(timeout: 20))
     }
 
     func testEveryScreenInLight() { everyScreen("light") }
@@ -277,7 +279,7 @@ final class AppUITests: XCTestCase {
         app.typeText("invit")
         see(text("People and agents"))
         shot("\(look) search")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap() // closes search
 
         tap(button("Inbox"))
         see(button("Leo Park mentioned you"))

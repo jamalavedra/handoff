@@ -75,7 +75,7 @@ struct TaskDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) { pills(t, locked: locked).padding(.horizontal, 16) }.padding(.horizontal, -16)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Button { Job { await session.toggleDone(t) } } label: { StatusCircle(task: t, size: 22).frame(width: 36, height: 36) }
-                    .buttonStyle(.plain).disabled(locked).accessibilityLabel(t.closed ? "Reopen" : "Complete")
+                    .buttonStyle(.whole).disabled(locked).accessibilityLabel(t.closed ? "Reopen" : "Complete")
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 8 }
                 TextField("Title", text: $title, axis: .vertical)
                     .font(.title2.weight(.semibold)).foregroundStyle(t.closed ? Color.hMutedFg : Color.hFg)
@@ -131,7 +131,7 @@ struct TaskDetailView: View {
                 if let r = t.repeat { Menu { repeats(t) } label: { Label(scheduleLabel(r, due: t.due), systemImage: "repeat").foregroundStyle(Color.hFg.opacity(0.8)).pill() } }
             }
         }
-        .buttonStyle(.plain).disabled(locked).frame(minHeight: 44)
+        .buttonStyle(.whole).disabled(locked).frame(minHeight: 44)
     }
 
     private func option(_ label: String, on: Bool, _ pick: @escaping () -> Void) -> some View {
@@ -184,7 +184,7 @@ struct TaskDetailView: View {
             Button { chat = true } label: {
                 banner("questionmark.bubble", w.id == session.meID ? "Your input is needed to go on: answer in the chat" : "Waiting on \(w.name): answer in the chat", .hAmberFg)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.whole)
         }
         if !session.guest { Approvals(task: id) }
     }
@@ -210,7 +210,7 @@ struct TaskDetailView: View {
                         .font(.footnote).frame(minHeight: 44)
                     }
                 }
-                .buttonStyle(.plain).padding(.horizontal, 12).background(Color.hAmber.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                .buttonStyle(.whole).padding(.horizontal, 12).background(Color.hAmber.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             }
         }
         if let related = t.related, !related.isEmpty {
@@ -224,7 +224,7 @@ struct TaskDetailView: View {
                         }
                         if !locked { Button { link(r, remove: true) } label: { Image(systemName: "xmark").font(.caption).foregroundStyle(Color.hMutedFg).frame(width: 44, height: 44) }.accessibilityLabel("Unlink \(r.title)") }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.whole)
                 }
             }
         }
@@ -260,7 +260,7 @@ struct TaskDetailView: View {
             }
             .padding(6).padding(.leading, 8).card().shadow(color: .black.opacity(0.1), radius: 10, y: 3)
         }
-        .buttonStyle(.plain).padding(.horizontal, 12).padding(.bottom, 8)
+        .buttonStyle(.whole).padding(.horizontal, 12).padding(.bottom, 8)
         .accessibilityLabel("Open chat, \(d.comments.count) messages").accessibilityIdentifier("open-chat")
     }
 }
@@ -353,7 +353,7 @@ struct TodoRow: View {
                 Image(systemName: todo.done ? "checkmark.square.fill" : "square").font(.body)
                     .foregroundStyle(todo.done ? Color.hFg : Color.hFg.opacity(0.45)).frame(width: 28, height: 40)
             }
-            .buttonStyle(.plain).padding(.leading, -3)
+            .buttonStyle(.whole).padding(.leading, -3)
             .accessibilityLabel(todo.done ? "Mark \(todo.text) not done" : "Mark \(todo.text) done")
             VStack(alignment: .leading, spacing: 2) {
                 TextField("Todo", text: $text, axis: .vertical).font(.callout).strikethrough(todo.done && focus.wrappedValue != todo.id)
@@ -409,8 +409,8 @@ struct Properties: View {
                         if many { save([p.name: on ? chosen + [value] : chosen.filter { $0 != value }]) } else { save([p.name: on ? value : NSNull() as Any]) }
                     })
                 }
-            } label: { shown(p, v) }.buttonStyle(.plain)
-        case "date": Button { day = p } label: { shown(p, v) }.buttonStyle(.plain)
+            } label: { shown(p, v) }.buttonStyle(.whole)
+        case "date": Button { day = p } label: { shown(p, v) }.buttonStyle(.whole)
         default: PropertyText(property: p, value: v) { save([p.name: $0]) }
         }
     }

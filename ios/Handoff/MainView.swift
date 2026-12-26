@@ -61,7 +61,7 @@ struct MainView: View {
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hBorder, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .padding(.horizontal, 12).padding(.bottom, 8)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge) // four labels have to fit side by side
     }
@@ -129,7 +129,7 @@ struct InboxView: View {
                     .font(.subheadline).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .trailing)
             }
             ForEach(foldInbox(session.inbox.notifications)) { n in
-                if let r = subject(task: n.first.task_id, note: n.first.note_id) { NavigationLink(value: r) { row(n) }.buttonStyle(.plain) } else { row(n) }
+                if let r = subject(task: n.first.task_id, note: n.first.note_id) { NavigationLink(value: r) { row(n) }.buttonStyle(.whole) } else { row(n) }
             }
             if session.inbox.notifications.isEmpty {
                 EmptyText(text: "Nothing yet. When someone @mentions you, gives you a task or needs your approval, or an agent finishes something you asked for, it shows up here.")

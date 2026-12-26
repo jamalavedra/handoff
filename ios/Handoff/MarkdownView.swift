@@ -89,7 +89,7 @@ struct RemoteImage: View {
                     .overlay { if failed { Image(systemName: "photo").foregroundStyle(Color.hMutedFg) } else { ProgressView() } }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .accessibilityLabel(failed ? "\(name), couldn't load" : "Open \(name.isEmpty ? "image" : name)")
         .task(id: path) { await load() }
         .fullScreenCover(isPresented: $open) { if let image { ImageViewer(image: image, name: name) } }

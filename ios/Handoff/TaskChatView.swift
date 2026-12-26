@@ -92,7 +92,7 @@ struct TaskChatView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(answers, id: \.self) { a in
                             Button { send(a, reply: nil, files: []) } label: { Text(a).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44).card(22) }
-                                .buttonStyle(.plain).disabled(sending)
+                                .buttonStyle(.whole).disabled(sending)
                         }
                     }
                     .accessibilityElement(children: .contain).accessibilityLabel("Quick answers")
@@ -132,7 +132,7 @@ struct TaskChatView: View {
                     .accessibilityLabel("Reply")
             }
         }
-        .buttonStyle(.plain).disabled(locked)
+        .buttonStyle(.whole).disabled(locked)
     }
     private func react(_ c: Comment, _ e: String) { Job { await session.act { api in try await api.tool("react", ["comment": c.id, "emoji": e]) as Ignored } } }
 
@@ -159,7 +159,7 @@ struct TaskChatView: View {
                 if !session.guest { FileButton { files += $0 } label: { Image(systemName: "paperclip").frame(width: 38, height: 40) }.accessibilityLabel("Attach files").disabled(sending) }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .padding(.horizontal, 12).padding(.vertical, 8).background(.bar)
         .onChange(of: draft) {
             guard !draft.isEmpty, Date.now.timeIntervalSince(lastTyping) > 3, let c = session.client else { return }
@@ -228,7 +228,7 @@ struct BlockView: View {
         } else if block.type != "images", let base = session.client?.base {
             let name = ["map": "map", "route": "route", "reminder": "reminder", "people": "people", "action": "action waiting for you"][block.type] ?? "attachment"
             // The system's own opener: in the app, this address is the task that's already open.
-            Button { UIApplication.shared.open(base.appendingPathComponent(page)) } label: { Label("Open the \(name) on the web", systemImage: "arrow.up.right.square").font(.footnote).padding(10).card(12) }.buttonStyle(.plain)
+            Button { UIApplication.shared.open(base.appendingPathComponent(page)) } label: { Label("Open the \(name) on the web", systemImage: "arrow.up.right.square").font(.footnote).padding(10).card(12) }.buttonStyle(.whole)
         }
     }
 }
@@ -243,7 +243,7 @@ struct StepsView: View {
             Button { withAnimation(.snappy) { open.toggle() } } label: {
                 Text("\(s.headline) · \(s.label) \(Image(systemName: open ? "chevron.up" : "chevron.down"))").font(.footnote).foregroundStyle(Color.hMutedFg).multilineTextAlignment(.leading).frame(minHeight: 32).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityHint(open ? "Hides the steps" : "Shows the steps")
+            .buttonStyle(.whole).accessibilityHint(open ? "Hides the steps" : "Shows the steps")
             if open { StepRows(steps: steps) }
         }
     }
@@ -322,7 +322,7 @@ struct Composer<Extras: View>: View {
             }
             .foregroundStyle(Color.hMutedFg).padding(4).card(20)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
         .onDisappear { dictation.stop() }
     }
 

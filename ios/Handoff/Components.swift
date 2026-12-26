@@ -16,6 +16,16 @@ extension View {
     func toasts() -> some View { modifier(Toasts()) }
 }
 
+// WholeButton takes a tap anywhere in its frame. The plain style takes one only where something is drawn,
+// so a hollow circle or a small icon misses most of them.
+struct WholeButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.contentShape(Rectangle()).opacity(c.isPressed ? 0.6 : enabled ? 1 : 0.5)
+    }
+}
+extension ButtonStyle where Self == WholeButton { static var whole: WholeButton { WholeButton() } }
+
 struct Toasts: ViewModifier {
     @EnvironmentObject var session: Session
     @EnvironmentObject var router: Router
@@ -132,7 +142,7 @@ struct DaySheet: View {
         .presentationDetents([.height(540), .large])
     }
     private func quick(_ label: String, _ v: String) -> some View {
-        Button(label) { done(v) }.buttonStyle(.plain).pill().frame(minHeight: 44)
+        Button(label) { done(v) }.buttonStyle(.whole).pill().frame(minHeight: 44)
     }
     private func done(_ v: String) {
         dismiss()

@@ -14,7 +14,7 @@ struct NoteRow: View {
             }
             .frame(minHeight: 56).padding(.horizontal, 12).card().accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.whole)
     }
 }
 

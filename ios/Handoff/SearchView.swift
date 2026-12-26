@@ -8,6 +8,7 @@ struct SearchView: View {
     @State private var found: SearchOut?
     @State private var error: String?
     @State private var active = true
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -19,7 +20,7 @@ struct SearchView: View {
                     if !f.projects.isEmpty {
                         SectionTitle(text: "Projects")
                         ForEach(f.projects) { p in
-                            NavigationLink(value: Route.project(p.id)) { Text(p.label).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 12).card() }.buttonStyle(.plain)
+                            NavigationLink(value: Route.project(p.id)) { Text(p.label).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 12).card() }.buttonStyle(.whole)
                         }
                     }
                     if !f.people.isEmpty {
@@ -33,6 +34,7 @@ struct SearchView: View {
         }
         .background(Color.hBg)
         .searchable(text: $query, isPresented: $active, placement: .navigationBarDrawer(displayMode: .always))
+        .onChange(of: active) { if !active, router.top == .search { dismiss() } } // closing the field leaves; opening a result doesn't
         .navigationTitle("Search").navigationBarTitleDisplayMode(.inline)
         .task(id: "\(query) \(session.version)") {
             let q = query.trimmingCharacters(in: .whitespaces)

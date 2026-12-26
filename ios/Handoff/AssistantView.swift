@@ -102,11 +102,11 @@ struct AssistantPanel: View {
             Text("Private to you. Ask about tasks, or have them created, moved, closed or commented on.").font(.subheadline).foregroundStyle(Color.hMutedFg).padding(.bottom, 8)
             suggestion("What's overdue?", "exclamationmark.circle", "What's overdue? Group it by project.")
             suggestion("My week", "calendar", "What's on my plate this week? List my open tasks by due date.")
-            Button { draft = "Create tasks for: "; focused = true } label: { row("Plan some work", "text.badge.plus") }.buttonStyle(.plain)
+            Button { draft = "Create tasks for: "; focused = true } label: { row("Plan some work", "text.badge.plus") }.buttonStyle(.whole)
         }
     }
     private func suggestion(_ title: String, _ icon: String, _ prompt: String) -> some View {
-        Button { ask(prompt) } label: { row(title, icon) }.buttonStyle(.plain)
+        Button { ask(prompt) } label: { row(title, icon) }.buttonStyle(.whole)
     }
     private func row(_ title: String, _ icon: String) -> some View {
         Label(title, systemImage: icon).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 12).card(12)
