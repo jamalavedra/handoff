@@ -45,6 +45,7 @@ final class StubServer {
     func become(_ r: String) { queue.sync { role = r } }
     func setDown(_ d: Bool) { queue.sync { down = d; if d { live.forEach { $0.cancel() }; live = [] } } }
     func called(_ name: String) -> [JSON] { queue.sync { calls.filter { $0.name == name }.map(\.input) } }
+    var log: String { queue.sync { calls.map { "\($0.name) \($0.input)" }.joined(separator: "\n") } }
     func task(_ id: String) -> JSON { queue.sync { tasks.first { $0["id"] as? String == id } ?? [:] } }
     func change(_ id: String, _ patch: JSON) { queue.sync { edit(id) { $0.merge(patch) { $1 } }; tell(["kind": "event", "task": id]) } }
     func progress(_ id: String, _ text: String) {

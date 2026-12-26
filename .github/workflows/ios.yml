@@ -62,7 +62,7 @@ jobs:
           test -d result.xcresult || exit 0
           xcrun xcresulttool export attachments --path result.xcresult --output-path attachments
           mkdir -p shots
-          jq -r '.[].attachments[] | select(.exportedFileName | endswith(".png")) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' attachments/manifest.json | while IFS=$'\t' read -r file name; do cp "attachments/$file" "shots/${name//[^A-Za-z0-9._ -]/-}"; done
+          jq -r '.[].attachments[] | select(.exportedFileName | test("[.](png|txt|mp4)$")) | select((.exportedFileName | endswith(".png")) or (.suggestedHumanReadableName | test("^(failed|probe|Screen)"; "i"))) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' attachments/manifest.json | while IFS=$'\t' read -r file name; do cp "attachments/$file" "shots/${name//[^A-Za-z0-9._ -]/-}"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

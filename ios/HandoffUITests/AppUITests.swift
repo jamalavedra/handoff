@@ -12,7 +12,11 @@ final class AppUITests: XCTestCase {
         app.launchArguments = ["-reset", "-workspaceHost", "localhost:\(server.port)", "-taskScope", "today"]
     }
     override func tearDown() async throws {
-        if let run = testRun, run.failureCount > 0 { shot("failed \(name)") }
+        if let run = testRun, run.failureCount > 0 {
+            shot("failed \(name)")
+            note("failed \(name) calls", server.log)
+            note("failed \(name) screen", app.debugDescription)
+        }
         app.terminate()
         server.stop()
     }
@@ -21,6 +25,12 @@ final class AppUITests: XCTestCase {
 
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+    private func note(_ name: String, _ text: String) {
+        let a = XCTAttachment(string: text)
         a.name = name
         a.lifetime = .keepAlways
         add(a)
@@ -168,7 +178,21 @@ final class AppUITests: XCTestCase {
 
     func testCompletingAndUndoing() {
         signIn()
-        tap(app.buttons["Complete Send the invitations"])
+        // PROBE: temporary
+        let circle = app.buttons["Complete Send the invitations"]
+        var probe = ""
+        let look = { (what: String) in
+            RunLoop.current.run(until: .now + 3)
+            probe += "\(what): frame \(circle.exists ? "\(circle.frame)" : "gone") hittable \(circle.exists && circle.isHittable) status \(self.server.task("acme-2")["status"] ?? "?") closes \(self.server.called("close_task").count) path \(self.app.navigationBars.firstMatch.identifier)\n"
+        }
+        see(circle)
+        look("before")
+        circle.tap(); look("tap")
+        if server.called("close_task").isEmpty { circle.tap(); look("tap again") }
+        if server.called("close_task").isEmpty { circle.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap(); look("tap the ring") }
+        if server.called("close_task").isEmpty { circle.press(forDuration: 0.3); look("press") }
+        if server.called("close_task").isEmpty { app.buttons["Complete Reply to the press questions"].tap(); look("other row") }
+        note("probe", probe)
         eventually("it's done") { server.task("acme-2")["status"] as? String == "done" }
         tap(app.buttons["Undo"])
         eventually("it's open again") { server.task("acme-2")["status"] as? String == "open" }
@@ -279,7 +303,7 @@ final class AppUITests: XCTestCase {
         app.typeText("invit")
         see(text("People and agents"))
         shot("\(look) search")
-        app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1).tap() // closes search
+        tap(app.buttons.matching(NSPredicate(format: "label IN[c] {'close', 'cancel'}")).firstMatch)
 
         tap(button("Inbox"))
         see(button("Leo Park mentioned you"))
