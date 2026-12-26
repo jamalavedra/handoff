@@ -32,6 +32,9 @@ abstract class AppTest {
     private companion object {
         // Shared by the run: the server only sends so many sign-in links a minute.
         val sessions = mutableMapOf<String, Api>()
+
+        // What the demo workspace starts with. Everything else is a test's, and goes after it.
+        var seeded: Set<String>? = null
     }
 
     @get:Rule val ui = createEmptyComposeRule()
@@ -55,9 +58,19 @@ abstract class AppTest {
     @Before fun clean() {
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         if (sessions.isEmpty()) signOut() // whatever an earlier run left
+        if (seeded == null) seeded = everything().keys
     }
 
-    @After fun reconnect() = online(true)
+    /** Every task and note, with the tool that removes it. */
+    private fun everything(): Map<String, String> =
+        server.allTasks("include_done" to true).list<TaskItem>("tasks").associate { it.id to "trash_task" } +
+            server.tool("list_notes", "limit" to 200).list<Note>("notes").associate { it.id to "trash_note" }
+
+    @After fun leaveAsFound() {
+        online(true)
+        waitFor("the server again", 30) { server.me().member != null }
+        (everything() - seeded.orEmpty()).forEach { (id, trash) -> server.tool(trash, "id" to id) }
+    }
 
     private fun signIn(who: String): Api {
         val api = Api(arg("host"), null)

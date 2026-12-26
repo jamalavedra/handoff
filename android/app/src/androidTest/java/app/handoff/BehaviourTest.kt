@@ -201,6 +201,7 @@ class BehaviourTest : AppTest() {
         tap("Send")
         waitFor("the guest's message") { task(arg("note_task")).comments.any { it.body == "Thank you for sharing" && it.author?.guest == true } }
         absent("Attach files")
+        task(arg("note_task")).comments.filter { it.author?.guest == true }.forEach { server.tool("delete_comment", "comment" to it.id) }
     }
 
     @Test fun signsInAndOut() {
