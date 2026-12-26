@@ -12,15 +12,23 @@ func foldInbox(_ items: [Notification]) -> [InboxRow] {
     var rows: [InboxRow] = [], open: [String: Int] = [:]
     for n in items { // newest first
         let folds = !n.read && !ownRow.contains(n.kind)
-        if folds, let i = open[n.task_id] { rows[i].all.append(n); continue }
+        let about = n.note_id ?? n.task_id
+        if folds, let i = open[about] { rows[i].all.append(n); continue }
         rows.append(InboxRow(first: n, all: [n]))
-        if folds { open[n.task_id] = rows.count - 1 }
+        if folds { open[about] = rows.count - 1 }
     }
     return rows
 }
 
+// subject is the page a notification or a push is about, if it names one.
+func subject(task: String?, note: String?) -> Route? {
+    if let note, !note.isEmpty { return .note(note) }
+    if let task, !task.isEmpty { return .task(task) }
+    return nil
+}
+
 func inboxText(_ row: InboxRow) -> String {
-    let verbs = ["mention": "mentioned you in", "assigned": "assigned you", "approval": "needs your approval on", "agent_done": "finished", "due": "says it's due:"]
+    let verbs = ["mention": "mentioned you in", "assigned": "assigned you", "approval": "needs your approval on", "agent_done": "finished", "followed": "changed", "due": "says it's due:"]
     var order: [String] = [], by: [String: [String]] = [:]
     for n in row.all {
         let verb = verbs[n.kind] ?? "updated", name = n.actor?.name ?? "Someone"

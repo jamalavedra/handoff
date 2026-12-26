@@ -30,8 +30,8 @@ struct TaskDetailView: View {
         .safeAreaInset(edge: .bottom) { if let d = detail.value, !editingTitle { chatBar(d) } }
         .reloads(session.taskVersion(id)) { await load() }
         .task(id: phase) { await stay() }
-        .onAppear { AppDelegate.showing = id }
-        .onDisappear { if AppDelegate.showing == id { AppDelegate.showing = nil } }
+        .onAppear { AppDelegate.showing = .task(id) }
+        .onDisappear { if AppDelegate.showing == .task(id) { AppDelegate.showing = nil } }
         .onChange(of: detail.value?.task.title, initial: true) { _, new in if !editingTitle { title = new ?? "" } }
         .onChange(of: router.opened) { chat = false; picking = nil }
         .sheet(isPresented: $chat) { TaskChatView(id: id, detail: detail) }

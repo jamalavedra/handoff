@@ -118,6 +118,8 @@ struct Block: Codable, Equatable {
         try d.encode(images, forKey: .images)
     }
 }
+// The part of the task's text a message is about; changed when the text doesn't say it any more.
+struct Passage: Codable, Equatable { var text: String; var changed: Bool? }
 struct Comment: Codable, Identifiable, Equatable {
     var id: String
     var author: MemberRef?
@@ -130,6 +132,7 @@ struct Comment: Codable, Identifiable, Equatable {
     var options: [String]?
     var blocks: [Block]?
     var reply_to: ReplyRef?
+    var passage: Passage?
 }
 struct Here: Codable, Equatable { var member: MemberRef; var typing: Bool? }
 struct TaskDetail: Codable { var task: Task; var comments: [Comment]; var here: [Here]? }
@@ -172,7 +175,8 @@ struct SearchOut: Codable { var tasks: [Task]; var notes: [Note]; var people: [M
 struct Notification: Codable, Identifiable, Equatable {
     var id: Int64
     var kind: String
-    var task_id: String
+    var task_id: String // empty when it's about a note
+    var note_id: String?
     var task_title: String
     var actor: MemberRef?
     var excerpt: String?

@@ -77,6 +77,7 @@ struct TaskChatView: View {
                 if let steps = c.activity, !steps.isEmpty { StepsView(steps: steps) }
                 VStack(alignment: .leading, spacing: 8) {
                     if let r = c.reply_to { Quote(author: r.author?.name, text: r.deleted == true ? "Message deleted" : r.excerpt) }
+                    if let p = c.passage { Quote(author: p.changed == true ? "From the task's text, which has changed since" : "From the task's text", text: p.text) }
                     MarkdownView(text: c.body, mentions: names, font: .callout)
                     ForEach(Array((c.blocks ?? []).enumerated()), id: \.offset) { BlockView(block: $1, page: "tasks/\(id)") }
                 }

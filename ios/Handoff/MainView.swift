@@ -129,7 +129,7 @@ struct InboxView: View {
                     .font(.subheadline).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .trailing)
             }
             ForEach(foldInbox(session.inbox.notifications)) { n in
-                NavigationLink(value: Route.task(n.first.task_id)) { row(n) }.buttonStyle(.plain)
+                if let r = subject(task: n.first.task_id, note: n.first.note_id) { NavigationLink(value: r) { row(n) }.buttonStyle(.plain) } else { row(n) }
             }
             if session.inbox.notifications.isEmpty {
                 EmptyText(text: "Nothing yet. When someone @mentions you, gives you a task or needs your approval, or an agent finishes something you asked for, it shows up here.")

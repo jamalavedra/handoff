@@ -32,7 +32,7 @@ Links: `handoff://tasks/<id>`, `handoff://projects/<id>`, `handoff://notes/<id>`
 
 ## Push
 
-The app offers notifications when `GET /api/app/push` says `"apns": true`. It registers with `register_device {platform: "ios", token, environment}`, where `environment` is `sandbox` for debug builds and `production` for TestFlight and the App Store. A push carries `task` and `kind` at the top level of its payload, beside `aps`; tapping it opens the task.
+The app offers notifications when `GET /api/app/push` says `"apns": true`. It registers with `register_device {platform: "ios", token, environment}`, where `environment` is `sandbox` for debug builds and `production` for TestFlight and the App Store. A push carries `task` (or `note`) and `kind` at the top level of its payload, beside `aps`; tapping it opens that page.
 
 ## Release
 

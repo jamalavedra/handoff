@@ -75,6 +75,8 @@ struct NoteView: View {
             title = new
             if new == "Untitled", note.value?.note.body?.isEmpty != false { title = ""; editingTitle = true }
         }
+        .onAppear { AppDelegate.showing = .note(id) }
+        .onDisappear { if AppDelegate.showing == .note(id) { AppDelegate.showing = nil } }
         .sheet(isPresented: $editing) {
             TextSheet(title: "Edit note", text: note.value?.note.body ?? "") { await save(["body": $0]) }
         }

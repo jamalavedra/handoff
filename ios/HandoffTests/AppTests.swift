@@ -4,9 +4,10 @@ import Testing
 
 struct PushTests {
     @Test func opensTheTaskItCarries() {
-        #expect(pushedTask(["aps": ["alert": "x"], "task": "acme-1", "kind": "mention"]) == "acme-1")
-        #expect(pushedTask(["task": ""]) == nil)
-        #expect(pushedTask([:]) == nil)
+        #expect(pushed(["aps": ["alert": "x"], "task": "acme-1", "kind": "mention"]) == .task("acme-1"))
+        #expect(pushed(["task": "", "note": "n1", "kind": "followed"]) == .note("n1"))
+        #expect(pushed(["task": "", "kind": "a new kind"]) == nil)
+        #expect(pushed([:]) == nil)
     }
 }
 

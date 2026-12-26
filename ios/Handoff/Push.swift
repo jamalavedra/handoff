@@ -2,10 +2,10 @@ import SwiftUI
 import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
-    @Published var opened: String? // the task of a notification someone tapped
+    @Published var opened: Route? // what the notification someone tapped is about
     @Published var token: String?
-    // The task on screen, whose notifications need no banner.
-    static var showing: String?
+    // The task or note on screen, whose notifications need no banner.
+    static var showing: Route?
 
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -15,17 +15,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         token = data.map { String(format: "%02x", $0) }.joined()
     }
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let task = pushedTask(r.notification.request.content.userInfo)
-        await MainActor.run { opened = task }
+        let about = pushed(r.notification.request.content.userInfo)
+        await MainActor.run { opened = about }
     }
     func userNotificationCenter(_: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
-        let task = pushedTask(n.request.content.userInfo)
-        return await MainActor.run { task != nil && task == Self.showing ? [] : [.banner, .sound, .list] }
+        let about = pushed(n.request.content.userInfo)
+        return await MainActor.run { about != nil && about == Self.showing ? [] : [.banner, .sound, .list] }
     }
 }
 
-// A push carries {task, kind} beside what iOS shows.
-func pushedTask(_ info: [AnyHashable: Any]) -> String? { (info["task"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+// A push carries {task, kind}, or {note, kind}, beside what iOS shows.
+func pushed(_ info: [AnyHashable: Any]) -> Route? { subject(task: info["task"] as? String, note: info["note"] as? String) }
 
 // Push registers this phone with the workspace, on servers that can send to it.
 @MainActor

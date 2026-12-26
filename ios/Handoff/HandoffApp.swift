@@ -22,7 +22,7 @@ struct HandoffApp: App {
                     return .systemAction(whole)
                 })
                 .onOpenURL { url in if url.scheme == "handoff", let r = route(for: url, base: nil) { router.open(r) } }
-                .onReceive(delegate.$opened) { if let id = $0 { router.open(.task(id)); delegate.opened = nil } }
+                .onReceive(delegate.$opened) { if let r = $0 { router.open(r); delegate.opened = nil } }
                 .onReceive(delegate.$token) { session.push.received($0, session) }
                 .onChange(of: phase, initial: true) {
                     if phase == .active { session.start(); session.changed() } else if phase == .background { session.stop() }
