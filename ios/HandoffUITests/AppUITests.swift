@@ -69,7 +69,9 @@ final class AppUITests: XCTestCase {
         tap(app.buttons["More"])
         app.swipeUp()
         tap(app.buttons["Sign out"].firstMatch)
-        tap(app.buttons.matching(identifier: "Sign out").element(boundBy: app.buttons.matching(identifier: "Sign out").count - 1))
+        see(text("Sign out of Handoff?"))
+        eventually("the question's own button") { app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.contains(where: \.isHittable) }
+        app.buttons.matching(identifier: "Sign out").allElementsBoundByIndex.last(where: \.isHittable)?.tap()
         see(app.buttons["Continue"])
     }
 
@@ -187,6 +189,7 @@ final class AppUITests: XCTestCase {
 
     func testLinksOpenTheirTask() {
         signIn()
+        app.launchArguments.removeAll { $0 == "-reset" } // opening a link may start the app again
         app.open(URL(string: "handoff://tasks/acme-1")!)
         see(app.buttons["open-chat"])
     }

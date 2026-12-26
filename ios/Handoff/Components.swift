@@ -32,7 +32,7 @@ struct Toasts: ViewModifier {
                 .foregroundStyle(Color.hBg)
                 .padding(.horizontal, 16).padding(.vertical, t.undo == nil ? 12 : 2)
                 .background(Color.hFg, in: RoundedRectangle(cornerRadius: 14))
-                .padding(.horizontal, 16).padding(.bottom, 84)
+                .padding(.horizontal, 16).padding(.bottom, router.showsBars && router.sheet == nil ? 148 : 84) // above the assistant button, or the chat bar
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .task(id: t.id) {
                     UIAccessibility.post(notification: .announcement, argument: t.text)

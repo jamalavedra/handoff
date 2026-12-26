@@ -5,11 +5,6 @@ struct MainView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var router: Router
 
-    // Like the web on a phone, an open task or note has the whole screen.
-    private var showsBars: Bool {
-        switch router.top { case .task, .note: false; default: true }
-    }
-
     var body: some View {
         NavigationStack(path: Binding { router.paths[router.tab] ?? [] } set: { router.paths[router.tab] = $0 }) {
             Group {
@@ -32,7 +27,7 @@ struct MainView: View {
         }
         .id(router.tab)
         .overlay(alignment: .bottom) {
-            if showsBars { bars.ignoresSafeArea(.keyboard) }
+            if router.showsBars { bars.ignoresSafeArea(.keyboard) }
         }
         .sheet(item: $router.sheet) { s in
             switch s {
