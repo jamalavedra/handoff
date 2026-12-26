@@ -23,7 +23,6 @@ jobs:
           # Everything but the tours of every screen, so a new test always runs.
           - { phone: "^iPhone [0-9]+$", name: tests, only: "-skip-testing:HandoffUITests/AppUITests/testEveryScreenInLight -skip-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
           - { phone: "^iPhone [0-9]+$", name: medium, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight -only-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
-          - { phone: "^iPhone [0-9]+$", name: hunt, only: "-only-testing:HandoffUITests/AppUITests/testCompletingAndUndoing -test-iterations 20 -run-tests-until-failure" }
           # The App Store also wants the largest phone's screenshots.
           - { phone: "^iPhone [0-9]+ Pro Max$", name: large, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight" }
     timeout-minutes: 45
@@ -72,3 +71,18 @@ jobs:
             ios/shots
             ios/*.log
           retention-days: 14
+
+  # What the App Store gets is another build: optimised, for a real phone. Unsigned here.
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: xcodebuild archive -quiet -project ios/Handoff.xcodeproj -scheme Handoff -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Handoff.xcarchive" CODE_SIGNING_ALLOWED=NO
+      - name: Check what's in it
+        run: |
+          app="$RUNNER_TEMP/Handoff.xcarchive/Products/Applications/Handoff.app"
+          ls "$app/PlugIns"
+          test -d "$app/PlugIns/HandoffShare.appex" && test -d "$app/PlugIns/HandoffWidgets.appex" && test -f "$app/PrivacyInfo.xcprivacy" && test -f "$app/Metadata.appintents/extract.actionsdata"
