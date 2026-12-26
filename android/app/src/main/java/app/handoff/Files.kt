@@ -64,6 +64,12 @@ private object Pictures {
     }
 }
 
+/** Forgets the pictures and files of the account that's leaving. */
+fun clearFiles(context: Context) {
+    Pictures.shown.evictAll()
+    listOf("open", "camera").forEach { File(context.cacheDir, it).deleteRecursively() }
+}
+
 /** Decodes a picture the right way up, or null when it isn't one this device can read. */
 fun decodePicture(bytes: ByteArray, maxSide: Int = MAX_SIDE): Bitmap? = try {
     if (Build.VERSION.SDK_INT >= 28) {

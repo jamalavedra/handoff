@@ -71,12 +71,12 @@ object Push {
         if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken()
     }
 
-    fun show(context: Context, task: String?, title: String, text: String) {
+    fun show(context: Context, task: String?, note: String?, title: String, text: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 33) return
         channel(context)
-        val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_TASK, task).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        // One notification per task: a newer one replaces it.
-        val id = (task ?: text).hashCode()
+        val open = Intent(context, MainActivity::class.java).putExtra(EXTRA_TASK, task).putExtra(EXTRA_NOTE, note).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // One notification per task or note: a newer one replaces it.
+        val id = (note ?: task ?: text).hashCode()
         val n = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
@@ -117,6 +117,6 @@ class PushService : FirebaseMessagingService() {
         if (!store.signedIn) return
         val text = m.notification?.body ?: m.data["body"] ?: m.data["text"] ?: return
         store.changes.tryEmit(LiveMsg())
-        Push.show(this, m.data[EXTRA_TASK], m.notification?.title ?: m.data["title"] ?: getString(R.string.app_name), text)
+        Push.show(this, m.data[EXTRA_TASK]?.ifEmpty { null }, m.data[EXTRA_NOTE]?.ifEmpty { null }, m.notification?.title ?: m.data["title"] ?: getString(R.string.app_name), text)
     }
 }

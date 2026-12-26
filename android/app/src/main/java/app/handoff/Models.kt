@@ -93,6 +93,10 @@ data class ReplyRef(
     val deleted: Boolean = false,
 )
 
+/** The part of a task's text or a note that a message is about. changed: the text doesn't say it any more. */
+@Serializable
+data class Passage(val text: String = "", val before: String = "", val changed: Boolean = false)
+
 @Serializable
 data class Lookup(val source: String = "", val tool: String = "", val query: String? = null, val failed: Boolean = false)
 
@@ -124,6 +128,7 @@ data class Comment(
     val options: List<String> = emptyList(),
     val blocks: List<Block> = emptyList(),
     val reply_to: ReplyRef? = null,
+    val passage: Passage? = null,
 )
 
 @Serializable
@@ -188,7 +193,7 @@ data class Note(
 )
 
 @Serializable
-data class NoteDetail(val note: Note, val events: List<Event> = emptyList(), val here: List<Here> = emptyList())
+data class NoteDetail(val note: Note, val comments: List<Comment> = emptyList(), val events: List<Event> = emptyList(), val here: List<Here> = emptyList())
 
 @Serializable
 data class Attachment(
@@ -208,11 +213,18 @@ data class Notification(
     val kind: String,
     val task_id: String = "",
     val task_title: String = "",
+    val note_id: String? = null,
     val actor: Member? = null,
     val excerpt: String? = null,
     val read: Boolean = false,
     val at: String = "",
-)
+) {
+    /** What it's about, or null when there's nothing to open. */
+    val screen: Screen? get() = about(task_id, note_id)
+}
+
+fun about(task: String?, note: String?): Screen? =
+    note?.ifEmpty { null }?.let { Screen.NotePage(it) } ?: task?.ifEmpty { null }?.let { Screen.Task(it) }
 
 @Serializable
 data class Found(

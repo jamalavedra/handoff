@@ -146,6 +146,7 @@ fun NoteScreen(id: String) {
     var menu by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     Watch("watch_note", id)
+    LaunchedEffect(id) { store.quietly({ store.changes.tryEmit(LiveMsg("inbox")) }) { tool("mark_read", "note" to id) } }
     val d = q.data
     if (d == null) {
         Column { TopLine(nav::back); if (q.error != null) ErrorText(q.error, Modifier.padding(20.dp)) else Loading() }
@@ -169,6 +170,14 @@ fun NoteScreen(id: String) {
             }
             Spacer(Modifier.height(24.dp))
             Attachments("note", id, locked)
+            if (d.comments.isNotEmpty()) Heading("Comments", Modifier.padding(top = 16.dp))
+            d.comments.forEach { c ->
+                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Small("${c.author?.name ?: "Someone"} · ${ago(c.created_at)}", size = 12.sp)
+                    About(c.passage)
+                    Markdown(c.body)
+                }
+            }
         }
     }
     if (menu) MenuSheet({ menu = false }) {

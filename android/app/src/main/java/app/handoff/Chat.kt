@@ -269,6 +269,7 @@ private fun Message(c: Comment, mine: Boolean, names: List<String>, locked: Bool
                 if (c.activity.isNotEmpty()) Trail(c.activity)
                 else if (c.lookups.isNotEmpty()) Trail(c.lookups.map { ActivityStep("lookup", tool = it.tool, source = it.source, query = it.query, error = "This lookup failed".takeIf { _ -> it.failed }) })
                 Quoted(c.reply_to, onQuote)
+                About(c.passage)
                 Markdown(c.body, mentions = names)
                 MessageBlocks(c.blocks)
                 SourceLinks(c.body)
@@ -283,12 +284,21 @@ private fun Message(c: Comment, mine: Boolean, names: List<String>, locked: Bool
         Column(Modifier.widthIn(max = 320.dp).clip(shape).background(if (mine) hc.accent else hc.muted).then(hold).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!mine) Small("${c.author?.name ?: "Someone"}${if (c.author?.guest == true) " (guest)" else ""} · $meta", size = 12.sp)
             Quoted(c.reply_to, onQuote)
+            About(c.passage)
             Markdown(c.body, mentions = names)
             MessageBlocks(c.blocks)
             if (mine) Small(meta, size = 11.sp)
             Reactions(c, locked, onReact, onMenu)
         }
     }
+}
+
+/** The passage of the text a message is about. */
+@Composable
+fun About(p: Passage?) {
+    if (p == null || p.text.isEmpty()) return
+    val bar = hc.unseen
+    Small("“${p.text}”${if (p.changed) " (the text has changed since)" else ""}", Modifier.drawBehind { drawRect(bar, size = Size(2.dp.toPx(), size.height)) }.padding(start = 8.dp, top = 2.dp, bottom = 2.dp), size = 12.sp, maxLines = 4)
 }
 
 @Composable

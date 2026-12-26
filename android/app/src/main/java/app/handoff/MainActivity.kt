@@ -1,6 +1,5 @@
 package app.handoff
 
-import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -55,12 +54,13 @@ import kotlinx.coroutines.withContext
 const val ACTION_ADD = "app.handoff.ADD"
 const val ACTION_TODAY = "app.handoff.TODAY"
 
-/** The task a notification or the widget opens. The name is what the server puts in a push's data. */
+/** What a notification or the widget opens. The names are what the server puts in a push's data. */
 const val EXTRA_TASK = "task"
+const val EXTRA_NOTE = "note"
 
 /** What an intent asks for, once someone is signed in. */
 sealed interface Ask {
-    data class Open(val task: String) : Ask
+    data class Open(val screen: Screen) : Ask
     data class Add(val capture: Capture) : Ask
     data object Today : Ask
 }
@@ -71,8 +71,7 @@ fun readIntent(i: Intent): Ask? = when (i.action) {
     Intent.ACTION_SEND -> Ask.Add(capture(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT), listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)).filter(::shared)))
     Intent.ACTION_SEND_MULTIPLE -> Ask.Add(capture(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT), IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filter(::shared)))
     Intent.ACTION_PROCESS_TEXT -> Ask.Add(capture(null, i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()))
-    SearchManager.INTENT_ACTION_GLOBAL_SEARCH -> null
-    else -> i.getStringExtra(EXTRA_TASK)?.ifEmpty { null }?.let { Ask.Open(it) }
+    else -> about(i.getStringExtra(EXTRA_TASK), i.getStringExtra(EXTRA_NOTE))?.let { Ask.Open(it) }
 }
 
 /** Only what another app shares through its provider: a path, or our own files, could be a trick to send the app's data. */
@@ -138,7 +137,7 @@ private fun App(ask: Ask?, onAsked: () -> Unit) {
     LaunchedEffect(ask) {
         when (ask) {
             null -> return@LaunchedEffect
-            is Ask.Open -> nav.go(Screen.Task(ask.task))
+            is Ask.Open -> nav.go(ask.screen)
             is Ask.Add -> if (!store.guest) adding = ask.capture
             Ask.Today -> today()
         }

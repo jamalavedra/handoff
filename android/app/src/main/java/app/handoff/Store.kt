@@ -141,7 +141,9 @@ class Store(private val context: Context) {
 
     fun mine(t: PendingTask) = t.owner == owner
 
-    fun newApi(host: String, cookie: String?) = Api(host, cookie, Cache(File(context.cacheDir, "http"), 50L * 1024 * 1024))
+    private val http by lazy { Cache(File(context.cacheDir, "http"), 50L * 1024 * 1024) }
+
+    fun newApi(host: String, cookie: String?) = Api(host, cookie, http)
 
     private val cacheRoot = File(context.filesDir, "cache")
 
@@ -186,6 +188,12 @@ class Store(private val context: Context) {
         // What was read with this account goes; its unsent tasks wait for it to sign in again.
         scope.launch(Dispatchers.IO) {
             cacheRoot.deleteRecursively()
+            clearFiles(context)
+            try {
+                http.evictAll()
+            } catch (_: IOException) {
+                // nothing readable to remove
+            }
             // Signing out here matters even if the server can't be reached.
             try {
                 token?.let { was.tool("unregister_device", "token" to it) }

@@ -53,12 +53,12 @@ fun InboxPage(q: Query<Inbox>) {
             if (i > 0) Line()
             Row(
                 Modifier.fillMaxWidth().clipFirst(i, rows.lastIndex).background(if (n.read) hc.card else hc.accent)
-                    .press { if (!n.read) read("ids" to r.all.map { it.id }); if (n.task_id.isNotEmpty()) nav.go(Screen.Task(n.task_id)) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                    .press { if (!n.read) read("ids" to r.all.map { it.id }); n.screen?.let(nav::go) }.padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box {
                     n.actor?.let { Avatar(it, 34) }
-                    val icon = when (n.kind) { "mention" -> Icons.Outlined.AlternateEmail; "assigned" -> Icons.Outlined.PersonAdd; "approval" -> Icons.Outlined.Shield; else -> Icons.Outlined.AutoAwesome }
+                    val icon = when (n.kind) { "mention" -> Icons.Outlined.AlternateEmail; "assigned" -> Icons.Outlined.PersonAdd; "approval" -> Icons.Outlined.Shield; "followed" -> Icons.Outlined.NotificationsActive; else -> Icons.Outlined.AutoAwesome }
                     Icon(icon, null, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).background(hc.card, CircleShape).padding(2.dp).size(13.dp), tint = hc.mutedFg)
                 }
                 Column(Modifier.weight(1f)) {

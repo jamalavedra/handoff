@@ -130,4 +130,17 @@ class MessageTest {
         assertEquals("Ana and Bo finished", rows[0].who)
         assertTrue(fold(emptyList()).isEmpty())
     }
+
+    @Test fun `notifications open what they're about, and kinds from a newer server still read`() {
+        val note = Notification(1, "followed", note_id = "n1", task_title = "Tone", actor = Member("a", "Ana"))
+        assertEquals(Screen.NotePage("n1"), note.screen)
+        assertEquals(Screen.Task("t1"), Notification(2, "mention", task_id = "t1").screen)
+        assertNull(Notification(3, "approval").screen)
+        assertEquals("Ana changed", fold(listOf(note)).single().who)
+        assertEquals("Someone updated", fold(listOf(Notification(4, "brand_new", task_id = "t1"))).single().who)
+        // Two notes both have an empty task: they aren't about the same thing.
+        assertEquals(2, fold(listOf(note, note.copy(id = 5, note_id = "n2"))).size)
+        val c = json.parseToJsonElement("""{"id":"c1","body":"Why?","passage":{"text":"by April","before":"Be in 40 shops"}}""").to<Comment>()
+        assertEquals("by April", c.passage?.text)
+    }
 }

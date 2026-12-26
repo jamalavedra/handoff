@@ -68,7 +68,7 @@ fun TitleEditor(title: String, enabled: Boolean, done: Boolean, onSave: (String)
 @Composable
 fun TextEditor(key: String, text: String, placeholder: String, enabled: Boolean, breaks: Boolean, onSave: (text: String, ok: () -> Unit) -> Unit) {
     val local = LocalStore.current.local
-    val draftKey = "draft:$key"
+    val draftKey = "draft:${LocalStore.current.me?.id}:$key" // unsaved text stays its writer's
     var draft by remember(key) { mutableStateOf(local.getString(draftKey, null)) }
     var editing by rememberSaveable(key) { mutableStateOf(false) }
     // The text this edit started from, to notice someone else changing it meanwhile.

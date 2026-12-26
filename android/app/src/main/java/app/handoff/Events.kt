@@ -105,7 +105,7 @@ fun revertable(e: Event): Boolean = when (e.kind) {
 // ── Notifications (port of web/src/inbox.ts) ─────────────────────────────────
 
 private val ownRow = setOf("mention", "assigned", "approval")
-private val kindVerb = mapOf("mention" to "mentioned you in", "assigned" to "assigned you", "approval" to "needs your approval on", "agent_done" to "finished")
+private val kindVerb = mapOf("mention" to "mentioned you in", "assigned" to "assigned you", "approval" to "needs your approval on", "agent_done" to "finished", "followed" to "changed")
 
 /** A row is its newest notification, with everything folded into it (itself first). */
 data class InboxRow(val top: Notification, val all: List<Notification>) {
@@ -117,17 +117,17 @@ data class InboxRow(val top: Notification, val all: List<Notification>) {
     }.joinToString(", ")
 }
 
-/** fold puts unread updates about one task in a single row; what asks something of you keeps its own. */
+/** fold puts unread updates about one task or note in a single row; what asks something of you keeps its own. */
 fun fold(items: List<Notification>): List<InboxRow> {
     val rows = mutableListOf<MutableList<Notification>>()
     val open = mutableMapOf<String, MutableList<Notification>>()
     for (n in items) {
         val folds = !n.read && n.kind !in ownRow
-        val row = if (folds) open[n.task_id] else null
+        val row = if (folds) open[n.note_id ?: n.task_id] else null
         if (row != null) { row += n; continue }
         val fresh = mutableListOf(n)
         rows += fresh
-        if (folds) open[n.task_id] = fresh
+        if (folds) open[n.note_id ?: n.task_id] = fresh
     }
     return rows.map { InboxRow(it.first(), it) }
 }
