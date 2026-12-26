@@ -16,6 +16,13 @@ concurrency:
 jobs:
   test:
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { phone: "^iPhone [0-9]+$", name: medium }
+          # The App Store also wants the largest phone's screenshots.
+          - { phone: "^iPhone [0-9]+ Pro Max$", name: large, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight" }
     timeout-minutes: 45
     defaults:
       run:
@@ -24,11 +31,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Runner images change which phones they carry, so take the largest of the newest: its screenshots are the ones the store asks for.
+      # Runner images change which phones they carry, so take the newest that fits.
       - name: Pick a simulator
+        env:
+          PHONE: ${{ matrix.phone }}
         run: |
           xcodebuild -version
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | test("^iPhone [0-9]+ Pro Max$")) | {os: ($os | [scan("[0-9]+") | tonumber]), name, udid}] | sort_by(.os, .name) | last | .udid')
+          id=$(xcrun simctl list devices available -j | jq -r --arg phone "$PHONE" '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | test($phone)) | {os: ($os | [scan("[0-9]+") | tonumber]), name, udid}] | sort_by(.os, .name) | last | .udid')
           test -n "$id" && test "$id" != null
           xcrun simctl boot "$id"
           echo "SIM=$id" >> "$GITHUB_ENV"
@@ -39,9 +48,11 @@ jobs:
           # AppIntents prints this one for targets that have no intents.
           if grep -E 'warning:' build.log | grep -v 'Metadata extraction skipped' | sort -u | tee /dev/stderr | grep -q .; then echo "::error::the build has warnings"; exit 1; fi
       - name: Test
+        env:
+          ONLY: ${{ matrix.only }}
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
+          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult ${ONLY:+"$ONLY"} 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
       - name: Collect screenshots
         if: ${{ !cancelled() }}
         run: |
@@ -52,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: ios-screenshots
+          name: ios-screenshots-${{ matrix.name }}
           path: |
             ios/shots
             ios/*.log

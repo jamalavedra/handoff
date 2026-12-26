@@ -31,7 +31,7 @@ struct TodayProvider: TimelineProvider {
         // A guest has no list of their own.
         guard let s = SavedSession.load(), s.member != nil, s.member?.role != "guest", let c = s.client else { return TodayEntry(date: .now, tasks: [], signedIn: false) }
         let fresh = try? await c.allTasks(["assignee": "me", "due_before": isoDate(addDays(.now, 1))])
-        if let fresh { Cache.write(fresh, "tasks:today") }
+        if let fresh, SavedSession.load()?.token == s.token { Cache.write(fresh, "tasks:today") }
         let tasks = (fresh ?? Cache.read("tasks:today"))?.tasks ?? []
         return TodayEntry(date: .now, tasks: groupByDue(tasks).filter { $0.key == "overdue" || $0.key == "today" }.flatMap(\.tasks))
     }

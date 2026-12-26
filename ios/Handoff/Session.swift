@@ -71,6 +71,7 @@ final class Session: ObservableObject {
         guard let c = client, !c.cookie.isEmpty else { return }
         do {
             let m: Me = try await c.get("/api/me")
+            guard client?.cookie == c.cookie else { return }
             guard m.member != nil else { return signOut(serverCall: false) } // the session is over
             me = m
             signedIn = true
@@ -166,9 +167,11 @@ final class Session: ObservableObject {
         async let members = try? c.tool("list_members") as MembersOut
         async let list = try? c.tool("list_projects") as ProjectsOut
         async let mail = try? c.tool("inbox", ["limit": 200]) as InboxOut
-        if let m = await members { Cache.write(m, "list_members"); people = Handoff.people(m) }
-        if let p = await list { Cache.write(p, "list_projects"); projects = p.projects }
-        if let i = await mail { Cache.write(i, "inbox"); inbox = i } else if inbox.notifications.isEmpty { inbox = Cache.read("inbox") ?? inbox }
+        let got = await (members: members, list: list, mail: mail)
+        guard client?.cookie == c.cookie else { return } // signed out meanwhile
+        if let m = got.members { Cache.write(m, "list_members"); people = Handoff.people(m) }
+        if let p = got.list { Cache.write(p, "list_projects"); projects = p.projects }
+        if let i = got.mail { Cache.write(i, "inbox"); inbox = i } else if inbox.notifications.isEmpty { inbox = Cache.read("inbox") ?? inbox }
     }
 
     // ---- tasks written here ----
@@ -274,7 +277,8 @@ final class Loader<T: Codable>: ObservableObject {
         let mine = turn
         do {
             let v = try await fetch(c)
-            guard mine == turn else { return } // a newer read is on its way
+            // A newer read is on its way, or someone signed out while this one was: it's not theirs to keep.
+            guard mine == turn, session.client?.cookie == c.cookie else { return }
             value = v
             error = nil
             Cache.write(v, key)

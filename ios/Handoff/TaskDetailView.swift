@@ -60,7 +60,8 @@ struct TaskDetailView: View {
         if !session.guest { let _: Ignored? = try? await c.tool("mark_read", ["task": id]); await session.loadShared() }
         while !Job<Never, Never>.isCancelled {
             let _: Ignored? = try? await c.tool("watch_task", ["id": id])
-            try? await Job.sleep(for: .seconds(15))
+            try? await Job.sleep(for: .seconds(10))
+            if !Job<Never, Never>.isCancelled { await load() } // nothing announces that someone left or stopped typing
         }
     }
 
