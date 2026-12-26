@@ -178,21 +178,7 @@ final class AppUITests: XCTestCase {
 
     func testCompletingAndUndoing() {
         signIn()
-        // PROBE: temporary
-        let circle = app.buttons["Complete Send the invitations"]
-        var probe = ""
-        let look = { (what: String) in
-            RunLoop.current.run(until: .now + 3)
-            probe += "\(what): frame \(circle.exists ? "\(circle.frame)" : "gone") hittable \(circle.exists && circle.isHittable) status \(self.server.task("acme-2")["status"] ?? "?") closes \(self.server.called("close_task").count) path \(self.app.navigationBars.firstMatch.identifier)\n"
-        }
-        see(circle)
-        look("before")
-        circle.tap(); look("tap")
-        if server.called("close_task").isEmpty { circle.tap(); look("tap again") }
-        if server.called("close_task").isEmpty { circle.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap(); look("tap the ring") }
-        if server.called("close_task").isEmpty { circle.press(forDuration: 0.3); look("press") }
-        if server.called("close_task").isEmpty { app.buttons["Complete Reply to the press questions"].tap(); look("other row") }
-        note("probe", probe)
+        tap(app.buttons["Complete Send the invitations"])
         eventually("it's done") { server.task("acme-2")["status"] as? String == "done" }
         tap(app.buttons["Undo"])
         eventually("it's open again") { server.task("acme-2")["status"] as? String == "open" }
@@ -303,7 +289,7 @@ final class AppUITests: XCTestCase {
         app.typeText("invit")
         see(text("People and agents"))
         shot("\(look) search")
-        tap(app.buttons.matching(NSPredicate(format: "label IN[c] {'close', 'cancel'}")).firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label ==[c] 'close'")).firstMatch)
 
         tap(button("Inbox"))
         see(button("Leo Park mentioned you"))
