@@ -50,6 +50,12 @@ final class Push: ObservableObject {
         }
     }
 
+    // end stops pushes on this phone itself: the server may be out of reach when someone signs out.
+    func end() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+
     func received(_ token: String?, _ session: Session) {
         guard let token, session.signedIn, let c = session.client else { return }
         self.token = token

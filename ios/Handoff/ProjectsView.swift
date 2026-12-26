@@ -7,16 +7,9 @@ struct ProjectsView: View {
 
     var body: some View {
         Screen(title: "Projects") {
-            if let s = sidebar.value?.shown(session.projects) {
-                if !s.pins.isEmpty { SectionTitle(text: "Pinned") }
-                ForEach(s.pins) { row($0) }
-                ForEach(s.sections, id: \.section.id) { section, projects in
-                    if !projects.isEmpty {
-                        if s.pins.isEmpty && s.sections.count == 1 { EmptyView() } else { SectionTitle(text: section.name) }
-                        ForEach(projects) { row($0) }
-                    }
-                }
-            } else { ForEach(session.projects) { row($0) } }
+            ForEach(projectLines(sidebar.value, session.projects)) { line in
+                if let p = line.project { row(p) } else { SectionTitle(text: line.title ?? "") }
+            }
             if session.projects.isEmpty { EmptyText(text: "No projects yet.") }
         }
         .reloads(session.version) {

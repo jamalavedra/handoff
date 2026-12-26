@@ -5,6 +5,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.webkit.CookieManager
+import android.webkit.WebView
+import androidx.core.view.children
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -301,5 +308,31 @@ class BehaviourTest : AppTest() {
         assertFalse(store.signedIn)
         waitFor("the session ended") { Api(arg("host"), session).me().member == null }
         assertNotNull(server.me().member)
+    }
+
+    /** The web view keeps its cookies when the app signs out: an ended sign-in must not be taken for a new one. */
+    @SdkSuppress(minSdkVersion = 29) // finding the web view needs WindowInspector
+    @Test fun signsInOnTheWebAfterAnEarlierOne() {
+        val host = arg("host")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { CookieManager.getInstance().setCookie("$host/", "handoff_session=ended; Path=/") }
+        signOut()
+        start(null)
+        tap("Use a different workspace")
+        type("acme.handoff.app", host)
+        tap("Continue")
+        tap("Or sign in with the web flow")
+        waitFor("the old cookie gone") { "handoff_session" !in CookieManager.getInstance().getCookie("$host/").orEmpty() }
+        // Whatever signs the person in on the page, it ends with a cookie and a page.
+        val link = Api(host, null).login("maya@acme.test")!!
+        onWeb { it.loadUrl(link) }
+        tap("Sign in", last = true)
+        see("My tasks")
+        assertEquals("maya@acme.test", store.me?.email)
+        assertTrue("the web view still holds the sign-in", "handoff_session" !in CookieManager.getInstance().getCookie("$host/").orEmpty())
+    }
+
+    private fun onWeb(act: (WebView) -> Unit) {
+        fun find(v: View): WebView? = v as? WebView ?: (v as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { act(WindowInspector.getGlobalWindowViews().firstNotNullOf(::find)) }
     }
 }

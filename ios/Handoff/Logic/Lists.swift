@@ -63,6 +63,25 @@ extension Sidebar {
     }
 }
 
+// ProjectLine is a title or a project on the Projects page. They're one list, so a project keeps its row
+// when the sidebar arrives or changes: a row that's replaced under a finger loses the tap.
+struct ProjectLine: Identifiable, Equatable {
+    var title: String?
+    var project: Project?
+    var id: String
+}
+
+func projectLines(_ sidebar: Sidebar?, _ projects: [Project]) -> [ProjectLine] {
+    let row = { (p: Project) in ProjectLine(project: p, id: p.id) }
+    guard let s = sidebar?.shown(projects) else { return projects.map(row) }
+    var out = s.pins.isEmpty ? [] : [ProjectLine(title: "Pinned", id: "pinned")] + s.pins.map(row)
+    for (section, projects) in s.sections where !projects.isEmpty {
+        if !s.pins.isEmpty || s.sections.count > 1 { out.append(ProjectLine(title: section.name, id: "section:\(section.id)")) }
+        out += projects.map(row)
+    }
+    return out
+}
+
 enum Tone { case good, plain, warn, bad }
 
 func runStatus(_ r: Run) -> (label: String, tone: Tone) {

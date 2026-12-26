@@ -279,10 +279,12 @@ fun WebSignIn(host: String, onCookie: (String) -> Unit, onClose: () -> Unit) {
                                         .firstOrNull { it.startsWith("handoff_session=") }
                                         ?.substringAfter("=")
                                         ?.takeIf { it.isNotEmpty() } ?: return
+                                    cm.removeAllCookies(null) // the app keeps the sign-in itself
                                     onCookie(cookie)
                                 }
                             }
-                            loadUrl("$host/login")
+                            // One left from before would be taken for the new sign-in.
+                            cm.removeAllCookies { loadUrl("$host/login") }
                         }
                     },
                 )

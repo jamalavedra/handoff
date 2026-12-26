@@ -83,6 +83,7 @@ final class Session: ObservableObject {
 
     func signOut(serverCall: Bool = true) {
         stop()
+        push.end()
         if serverCall, let c = client {
             let token = push.token
             Job {
@@ -93,6 +94,8 @@ final class Session: ObservableObject {
         // Tasks still waiting to be sent stay on the phone, for when this person signs in again.
         Keychain.clear()
         Cache.clear()
+        URLCache.shared.removeAllCachedResponses()
+        try? FileManager.default.removeItem(at: Storage.opened)
         client = nil; me = nil; signedIn = false
         people = []; projects = []; pending = []; trails = [:]
         inbox = InboxOut(notifications: [], unread: 0)

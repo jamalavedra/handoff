@@ -154,8 +154,9 @@ struct Attachments: View {
             guard let c = session.client else { return }
             do {
                 let data = try await c.data(try c.urlRequest("GET", f.path, timeout: 120))
+                guard session.client?.cookie == c.cookie else { return } // signed out meanwhile
                 // The name comes from whoever uploaded it: only its last part names a file here.
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(f.id)
+                let dir = Storage.opened.appendingPathComponent(f.id)
                 let url = dir.appendingPathComponent((f.name as NSString).lastPathComponent)
                 try Storage.write(data, to: url)
                 preview = url

@@ -118,6 +118,9 @@ enum Storage {
     static var root: URL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
         ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
 
+    // Files someone opened to look at. They go when the person signs out.
+    static let opened = FileManager.default.temporaryDirectory.appendingPathComponent("opened")
+
     static func write(_ data: Data, to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         #if os(iOS)

@@ -6,7 +6,8 @@ struct MainView: View {
     @EnvironmentObject var router: Router
 
     var body: some View {
-        NavigationStack(path: Binding { router.paths[router.tab] ?? [] } set: { router.paths[router.tab] = $0 }) {
+        let tab = router.tab // a stack that's going away writes to its own tab, not the next one's
+        NavigationStack(path: Binding { router.paths[tab] ?? [] } set: { router.paths[tab] = $0 }) {
             Group {
                 switch router.tab {
                 case .tasks: TasksView()

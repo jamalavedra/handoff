@@ -197,6 +197,11 @@ struct InboxAndSidebarTests {
         #expect(s.shown(ps).pins.map(\.id) == ["b"])
         #expect(s.shown(ps).sections[0].projects.map(\.id) == ["c", "a"])
         #expect(s.shown([]).pins.isEmpty)
+        #expect(projectLines(s, ps).map(\.id) == ["pinned", "b", "section:projects", "c", "a"])
+        // Before the sidebar arrives, the same projects have the same rows.
+        #expect(projectLines(nil, ps).map(\.id) == ps.map(\.id))
+        s.togglePin("b")
+        #expect(projectLines(s, ps).allSatisfy { $0.title == nil })
         s.togglePin("b")
         #expect(s.pins.isEmpty)
     }
