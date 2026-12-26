@@ -548,3 +548,62 @@ func TestAppActions(t *testing.T) {
 		t.Fatalf("approve after disconnect: %+v %v", out, err)
 	}
 }
+
+// The person can rewrite an action's words on its card: what's sent, and what the card keeps, is their text.
+func TestAppActionEdits(t *testing.T) {
+	fake := newFakeComposio(t)
+	long := strings.Repeat("Dear Jaume, ", 500)
+	model, _ := scriptedModel(t,
+		calls(toolCall("c1", "ext_apps__gmail_send_email", map[string]any{"recipient_email": "jaume@example.com", "subject": "Birthday", "body": long})),
+		say("Ready."),
+	)
+	e, admin, _ := assistantEnv(t, model, "actedit")
+	e.s.Cfg.ComposioAPIKey, e.s.Cfg.ComposioURL = "ck-test", fake.srv.URL
+	fake.connect("handoff:"+admin.Org.ID+":"+admin.Member.ID, "gmail")
+	if _, err := e.s.ListApps(e.ctx, admin, struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := e.s.AssistantChat(e.ctx, admin, ask("email Jaume"))
+	if err != nil || len(chat.Blocks) != 1 {
+		t.Fatalf("chat: %+v %v", chat, err)
+	}
+	var card core.ActionOut
+	_ = json.Unmarshal(chat.Blocks[0].Data, &card)
+	mine, err := e.s.GetAppAction(e.ctx, admin, core.ActionIDIn{ID: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The card shows all of a long text, and marks only the words as editable.
+	for _, f := range mine.Fields {
+		if f.Words != (f.Key != "recipient_email") || (f.Key == "body" && f.Value != long) {
+			t.Fatalf("field %s: words %v, %d characters", f.Key, f.Words, len(f.Value))
+		}
+	}
+	decide := func(p *core.Principal, edits map[string]string) (core.ActionOut, error) {
+		return e.s.DecideAppAction(e.ctx, p, core.DecideActionIn{ID: card.ID, Approve: true, Edits: edits})
+	}
+	// Who it goes to, arguments it never had, and empty text are refused, and leave it waiting.
+	for _, edits := range []map[string]string{{"recipient_email": "eve@example.com"}, {"text": "new"}, {"body": " \n"}, {"body": strings.Repeat("x", 60000)}} {
+		if _, err := decide(admin, edits); !core.IsCode(err, core.ErrInvalid) && !core.IsCode(err, core.ErrTooLarge) {
+			t.Fatalf("edit accepted: %v", err)
+		}
+	}
+	if _, err := decide(e.person(t, admin, "Bob"), map[string]string{"body": "from Bob"}); !core.IsCode(err, core.ErrNotFound) {
+		t.Fatalf("bob edited it: %v", err)
+	}
+	if got, _ := e.s.GetAppAction(e.ctx, admin, core.ActionIDIn{ID: card.ID}); got.Status != "pending" || len(fake.sent) != 0 {
+		t.Fatalf("after refusals: %s, %d sent", got.Status, len(fake.sent))
+	}
+	if out, err := decide(admin, map[string]string{"body": "Hi Jaume!\n\nSaturday?"}); err != nil || out.Status != "sent" {
+		t.Fatalf("send: %+v %v", out, err)
+	}
+	if s := fake.sent[0]; s["body"] != "Hi Jaume!\n\nSaturday?" || s["subject"] != "Birthday" || s["recipient_email"] != "jaume@example.com" {
+		t.Fatalf("sent %v", s)
+	}
+	got, _ := e.s.GetAppAction(e.ctx, admin, core.ActionIDIn{ID: card.ID})
+	for _, f := range got.Fields {
+		if fake.sent[0][f.Key] != f.Value {
+			t.Fatalf("the card says %s = %q, sent %v", f.Key, f.Value, fake.sent[0][f.Key])
+		}
+	}
+}

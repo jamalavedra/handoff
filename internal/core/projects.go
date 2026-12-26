@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,7 @@ type Project struct {
 	ArchivedAt  *time.Time
 	createdBy   string
 	memberIDs   []string
+	privateTo   string // the one person who sees it, if it's theirs alone
 }
 
 type ProjectOut struct {
@@ -30,13 +32,14 @@ type ProjectOut struct {
 	Visibility  string   `json:"visibility"`
 	Members     []string `json:"members,omitempty"`
 	OpenTasks   int      `json:"open_tasks"`
+	Personal    bool     `json:"personal,omitempty" jsonschema:"only you see it, not even admins do"`
 
 	// Properties are the fields of its own that the project's tasks carry.
 	Properties []PropertyOut `json:"properties,omitempty" jsonschema:"the project's own properties, which its tasks carry in props"`
 }
 
 func listProjects(ctx context.Context, tx pgx.Tx) ([]*Project, error) {
-	rows, err := tx.Query(ctx, `SELECT p.id, p.name, p.description, p.emoji, p.visibility, p.archived_at, coalesce(p.created_by::text, ''),
+	rows, err := tx.Query(ctx, `SELECT p.id, p.name, p.description, p.emoji, p.visibility, p.archived_at, coalesce(p.created_by::text, ''), coalesce(p.private_to::text, ''),
 		coalesce(array_agg(pm.member_id::text) FILTER (WHERE pm.member_id IS NOT NULL), '{}')
 		FROM projects p LEFT JOIN project_members pm ON pm.org_id = p.org_id AND pm.project_id = p.id
 		GROUP BY p.id ORDER BY p.created_at`)
@@ -47,7 +50,7 @@ func listProjects(ctx context.Context, tx pgx.Tx) ([]*Project, error) {
 	var out []*Project
 	for rows.Next() {
 		p := &Project{}
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Emoji, &p.Visibility, &p.ArchivedAt, &p.createdBy, &p.memberIDs); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Emoji, &p.Visibility, &p.ArchivedAt, &p.createdBy, &p.privateTo, &p.memberIDs); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -78,7 +81,7 @@ func (c *call) projectOuts() ([]ProjectOut, error) {
 	out := []ProjectOut{}
 	for _, id := range c.visible {
 		p := c.projects[id]
-		po := ProjectOut{ID: p.ID, Name: p.Name, Description: p.Description, Emoji: p.Emoji, Visibility: p.Visibility, OpenTasks: counts[p.ID], Properties: c.props[p.ID]}
+		po := ProjectOut{ID: p.ID, Name: p.Name, Description: p.Description, Emoji: p.Emoji, Visibility: p.Visibility, OpenTasks: counts[p.ID], Personal: p.privateTo != "", Properties: c.props[p.ID]}
 		if p.Visibility == "private" {
 			for _, m := range p.memberIDs {
 				if r := c.ref(m); r != nil {
@@ -147,53 +150,8 @@ type CreateProjectIn struct {
 func (s *Service) CreateProject(ctx context.Context, p *Principal, in CreateProjectIn) (ProjectOut, error) {
 	var out ProjectOut
 	err := s.run(ctx, p, func(c *call) error {
-		if p.Member.IsAgent() {
-			return errf(ErrForbidden, "only people can create projects")
-		}
-		name := strings.TrimSpace(in.Name)
-		if name == "" || len(name) > 80 {
-			return errf(ErrInvalid, "project name must be 1-80 characters")
-		}
-		emoji, err := cleanEmoji(in.Emoji)
+		id, err := c.createProject(in)
 		if err != nil {
-			return err
-		}
-		vis := in.Visibility
-		if vis == "" {
-			vis = "company"
-		}
-		if vis != "company" && vis != "private" {
-			return errf(ErrInvalid, "visibility must be company or private")
-		}
-		var id string
-		err = c.tx.QueryRow(c.ctx, `INSERT INTO projects (org_id, name, description, emoji, visibility, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, p.Org.ID, name, in.Description, emoji, vis, p.Member.ID).Scan(&id)
-		if db.IsUniqueViolation(err) {
-			return errf(ErrConflict, "a project called %q already exists", name)
-		}
-		if err != nil {
-			return err
-		}
-		ids := []string{p.Member.ID}
-		for _, m := range in.Members {
-			mm, err := c.resolveMember(m)
-			if err != nil {
-				return err
-			}
-			ids = append(ids, mm.ID)
-		}
-		if vis == "private" {
-			for _, mid := range ids {
-				if _, err := c.tx.Exec(c.ctx, `INSERT INTO project_members (org_id, project_id, member_id) VALUES ($1, $2, $3)
-					ON CONFLICT DO NOTHING`, p.Org.ID, id, mid); err != nil {
-					return err
-				}
-			}
-		}
-		if err := c.event("", "project_created", map[string]any{"project_id": id, "name": name, "visibility": vis}); err != nil {
-			return err
-		}
-		if err := c.loadProjects(); err != nil {
 			return err
 		}
 		outs, err := c.projectOuts()
@@ -205,6 +163,77 @@ func (s *Service) CreateProject(ctx context.Context, p *Principal, in CreateProj
 		return err
 	})
 	return out, err
+}
+
+func (c *call) createProject(in CreateProjectIn) (string, error) {
+	if c.p.Member.IsAgent() {
+		return "", errf(ErrForbidden, "only people can create projects")
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || len(name) > 80 {
+		return "", errf(ErrInvalid, "project name must be 1-80 characters")
+	}
+	emoji, err := cleanEmoji(in.Emoji)
+	if err != nil {
+		return "", err
+	}
+	vis := in.Visibility
+	if vis == "" {
+		vis = "company"
+	}
+	if vis != "company" && vis != "private" {
+		return "", errf(ErrInvalid, "visibility must be company or private")
+	}
+	var id string
+	err = c.tx.QueryRow(c.ctx, `INSERT INTO projects (org_id, name, description, emoji, visibility, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, c.p.Org.ID, name, in.Description, emoji, vis, c.p.Member.ID).Scan(&id)
+	if db.IsUniqueViolation(err) {
+		return "", errf(ErrConflict, "a project called %q already exists", name)
+	}
+	if err != nil {
+		return "", err
+	}
+	ids := []string{c.p.Member.ID}
+	for _, m := range in.Members {
+		mm, err := c.resolveMember(m)
+		if err != nil {
+			return "", err
+		}
+		ids = append(ids, mm.ID)
+	}
+	if vis == "private" {
+		for _, mid := range ids {
+			if _, err := c.tx.Exec(c.ctx, `INSERT INTO project_members (org_id, project_id, member_id) VALUES ($1, $2, $3)
+				ON CONFLICT DO NOTHING`, c.p.Org.ID, id, mid); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := c.event("", "project_created", map[string]any{"project_id": id, "name": name, "visibility": vis}); err != nil {
+		return "", err
+	}
+	if err := c.loadProjects(); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// personalProject is the caller's project of that name that only they see, made on first use. The history
+// everyone reads doesn't mention it.
+func (c *call) personalProject(name, emoji string) (string, bool, error) {
+	var id string
+	err := c.tx.QueryRow(c.ctx, `INSERT INTO projects (org_id, name, emoji, visibility, created_by, private_to)
+		VALUES ($1, $2, $3, 'private', $4, $4)
+		ON CONFLICT (org_id, private_to, lower(name)) WHERE private_to IS NOT NULL DO NOTHING RETURNING id::text`,
+		c.p.Org.ID, name, emoji, c.p.Member.ID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = c.tx.QueryRow(c.ctx, `SELECT id::text FROM projects WHERE private_to = $1 AND lower(name) = lower($2)`, c.p.Member.ID, name).Scan(&id)
+		return id, false, err
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return id, true, c.loadProjects()
 }
 
 // cleanEmoji accepts "" or exactly one emoji, including flags, keycaps, skin tones and ZWJ sequences.

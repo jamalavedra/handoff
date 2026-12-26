@@ -37,6 +37,11 @@ type Config struct {
 	// needs: Composio has no shared one for it. Without it, X isn't offered.
 	ComposioXAuthConfig string
 
+	// MailDomain and MailSecret turn on mail to Handoff: people's addresses are at that domain, and the
+	// provider that receives its mail signs what it posts to /api/mail/inbound with that secret.
+	MailDomain string
+	MailSecret string
+
 	Secret []byte
 }
 
@@ -59,9 +64,14 @@ func Load() (*Config, error) {
 		ComposioAPIKey:      strings.TrimSpace(os.Getenv("HANDOFF_COMPOSIO_API_KEY")),
 		ComposioURL:         env("HANDOFF_COMPOSIO_URL", "https://backend.composio.dev/api/v3.1"),
 		ComposioXAuthConfig: strings.TrimSpace(os.Getenv("HANDOFF_COMPOSIO_X_AUTH_CONFIG")),
+		MailDomain:          strings.ToLower(strings.TrimSpace(os.Getenv("HANDOFF_MAIL_DOMAIN"))),
+		MailSecret:          strings.TrimSpace(os.Getenv("HANDOFF_MAIL_SECRET")),
 	}
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+	if (c.MailDomain == "") != (c.MailSecret == "") {
+		return nil, fmt.Errorf("HANDOFF_MAIL_DOMAIN and HANDOFF_MAIL_SECRET go together: set both or neither")
 	}
 	base, err := url.Parse(env("HANDOFF_BASE_URL", "http://handoff.localhost:8080"))
 	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {

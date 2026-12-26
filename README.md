@@ -13,9 +13,10 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 **Tasks and notes**
 - **Tasks** have a title, a line or two of text and **todos**, plus status (Open, In progress, Done), due date, assignee, priority, labels, repeats, dependencies and related tasks. Finished work is Done; work that won't happen is archived from the ⋯ menu.
 - **Projects** are company-wide or private, with a list, a board and a table. Give one its own **properties** (select, multi-select, person, date, text, number) to track customers or candidates, and save **views** of it for yourself or everyone; agents read and set the same properties.
+- **Import** a CSV file, a to-do list app's CSV export or a board app's JSON export from the Projects page: it shows what it will make first, keeps due dates, sections, labels, steps and what's finished, and is safe to run twice.
 - **Today** lists what's due or overdue for you across projects, and any filtered list can be saved as a page in your sidebar. Each project has **notes**: markdown documents with what the team knows about it (background, preferences, decisions). Notes only exist inside a project.
 - **Chat** on every task, with @mentions, quote-replies, reactions and voice input. You can edit and delete your own messages.
-- **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents, the workspace’s own included, can list them and read the text ones.
+- **Files** attach to tasks, notes and messages (images, PDFs, office files, text, CSV and zip, up to 10 MB each and 1 GB per workspace), and images show inline, HEIC photos included. They're stored in Postgres, so there's no storage to set up; agents, the workspace’s own included, can list them and read text files and PDFs.
 - **Copy for agent** on a task, note or message copies a short block any connected agent can act on.
 - **Search** (⌘K) finds tasks, notes, people and projects despite typos, by initials ("bhc") or by the last part of a task's id, and puts what you open most first. Agents get the same ranking from `search_tasks` and `list_notes`.
 - **Your own sidebar**: pin projects on top and sort the rest into sections by dragging or from each row's menu. It follows you to every device, and project pickers use the same order.
@@ -37,6 +38,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 - **Its work is visible**: live steps while it works, a trace under each reply ("Looked up Web search · 3 steps"), 👀 → ✅ on the message it answered, and a notification when it's done.
 - **Connections** to remote MCP servers give it tools: a free web search in one click, or your own servers with OAuth sign-in. Read-only tools are on by default; destructive ones can't be switched on.
 - **Blocks** let it show **images** and **maps** under its messages. The server checks what's shown: a picture is the cited page's own image, served through this server; places are located with OpenStreetMap. Each block kind is a small plugin (`internal/core/blocks.go` and `web/src/blocks/`).
+- **Lists that fill themselves**: in Settings → Apps, one click turns a person's own email, meeting notes or messages into a private project that only they see, not even admins: a board of what needs their reply, what they wait on and what's important. It reads every half hour with the background model, quotes and links each source, closes what they answered elsewhere, and follows the notes they write in the project.
+- **Mail to Handoff**: each person can have a secret address; a mail they forward to it becomes a task only they see, with its text and attachments. They choose who else may write to it, and can replace it at any time.
 - Everyone also gets a private **assistant** (⌘J) that acts as that agent for them and can only see and change what they can.
 
 **For agents and admins**
@@ -89,8 +92,9 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 | `HANDOFF_ALLOW_SIGNUP` | Whether anyone can create a workspace on the apex (default: on, unless single-org). |
 | `HANDOFF_SMTP_URL`, `HANDOFF_MAIL_FROM` | Email for sign-in links and invites. Without SMTP, links are logged. |
 | `HANDOFF_GOOGLE_CLIENT_ID`, `HANDOFF_GOOGLE_CLIENT_SECRET` | Optional Google sign-in; redirect URI `<HANDOFF_BASE_URL>/auth/google/callback`. |
-| `HANDOFF_COMPOSIO_API_KEY` | Optional [Composio](https://composio.dev) project key. Turns on Settings → Apps, where each person connects their own Gmail, Google Calendar, Drive, Slack, GitHub, Notion or Linear. The agent reads them when it works for that person; anything it would send, post or create (an email, a message, an event, an issue) waits as a card until that person taps to approve it. |
+| `HANDOFF_COMPOSIO_API_KEY` | Optional [Composio](https://composio.dev) project key. Turns on Settings → Apps, where each person connects their own Gmail, Google Calendar, Drive, Slack, GitHub, Notion or Linear. The agent reads them when it works for that person; anything it would send, post or create (an email, a message, an event, an issue) waits as a card until that person taps to approve it, and they can rewrite its words on the card first. |
 | `HANDOFF_COMPOSIO_X_AUTH_CONFIG` | Optional. The id of a Composio auth config for X, made with your own X developer app (Composio has no shared one). Adds X to Settings → Apps: reading mentions and profiles, and posts and direct messages on approval. |
+| `HANDOFF_MAIL_DOMAIN`, `HANDOFF_MAIL_SECRET` | Optional, both or neither. Turn on mail to Handoff: the domain people's addresses are at, and the secret your mail provider signs with when it posts to `<HANDOFF_BASE_URL>/api/mail/inbound`. See [docs/inbound-mail.md](docs/inbound-mail.md). |
 | `HANDOFF_GEOCODER_URL` | Nominatim-compatible geocoder for map and route blocks (default: OpenStreetMap's). |
 | `HANDOFF_ROUTER_URL` | OSRM router for route blocks, with `/routed-foot`, `/routed-bike` and `/routed-car` profiles (default: `https://routing.openstreetmap.de`). Point both at your own servers to keep places in-house. |
 | `HANDOFF_DEV` | Shows sign-in links on screen. Never in production. |
