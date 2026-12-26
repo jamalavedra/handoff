@@ -11,7 +11,7 @@ extension View {
     }
     // A screen that reads again when something changes, and when pulled down.
     func reloads<ID: Equatable>(_ id: ID, _ load: @escaping () async -> Void) -> some View {
-        Group { if probe == "norefresh" { task(id: id) { await load() } } else { task(id: id) { await load() }.refreshable { await load() } } } // PROBE
+        task(id: id) { await load() }.refreshable { await load() }
     }
     func toasts() -> some View { modifier(Toasts()) }
 }
@@ -55,8 +55,6 @@ struct Toasts: ViewModifier {
         .animation(.snappy, value: session.toast)
     }
 }
-
-let probe = UserDefaults.standard.string(forKey: "probe") ?? "" // PROBE
 
 struct ErrorText: View {
     var text: String?
