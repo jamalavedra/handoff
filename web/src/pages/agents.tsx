@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Bot, Check, KeyRound, Plus, Send, RotateCw, Sparkles, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
+import { Bot, Check, KeyRound, Laptop, Plus, Send, RotateCw, Sparkles, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
 import { ago, api, cn, type Member, type Permissions, type Persona, type Project, type Task, type Webhook } from "../lib";
+import { modeText, setupCommands, type Computer } from "../computer";
 import { toast } from "sonner";
 import { Avatar, Badge, Card, Empty, ErrorText } from "../components/app";
 import { ConfirmButton, CopyField, IconTile, SettingsSection, StatusDot, Toggle } from "../components/settings";
@@ -80,6 +81,10 @@ export function AgentsPage() {
             </form>
             <ErrorText error={create.error} />
           </Step>
+          <Step n={4} icon={Laptop} title="Claude Code and Codex on your own computer" hint="Hand them tasks from here, or @mention them in a task's chat, and they work in the folder you choose. Run this in a terminal on that computer (macOS or Linux, with Go); your browser opens to approve it.">
+            <CopyField block text={setupCommands(me.data?.base_url ?? "")} label="Copy setup commands" />
+            <p className="mt-2 text-[13px] text-muted-foreground">Only you can start them, unless you allow someone with <code className="rounded bg-muted px-1 text-xs">handoff bridge allow</code>. They edit files in that folder and nothing beyond it; full access is a choice you make on that computer. <code className="rounded bg-muted px-1 text-xs">handoff bridge status</code> says what's wrong when something is.</p>
+          </Step>
         </Card>
       </SettingsSection>
 
@@ -128,7 +133,7 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
         <div className="min-w-0 flex-1">
           <div className="font-medium">{a.name}</div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <StatusDot tone="on">Connected</StatusDot>
+            {a.computer ? <StatusDot tone={a.computer.online ? "on" : "off"}>{a.computer.online ? "Online" : "Offline"}</StatusDot> : <StatusDot tone="on">Connected</StatusDot>}
             <span>· owned by {a.owner?.name} · added {ago(a.created_at)}</span>
           </div>
         </div>
@@ -138,6 +143,7 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
             onConfirm={disconnect} />
         )}
       </div>
+      {a.computer && <ComputerSection c={a.computer} />}
       <TakesOn a={a} mine={mine} />
       <PersonaSection key={persona?.updated_at} a={a} persona={persona} admin={admin} />
       {mine ? (
@@ -180,9 +186,29 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
       ) : (
         <div className="flex flex-wrap gap-1 border-t border-border p-4">{perms.actions.map((x) => <Badge key={x}>{x}</Badge>)}</div>
       )}
-      {mine && <WebhookSection a={a} />}
+      {mine && !a.computer && <WebhookSection a={a} />}
       <div className="px-4 pb-3 empty:hidden"><ErrorText error={save.error || mkKey.error} /></div>
     </Card>
+  );
+}
+
+// ComputerSection says where an agent on its owner's computer works and what it may do there. It only
+// shows: all of it is chosen on that computer.
+function ComputerSection({ c }: { c: Computer }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Computer", c.online || !c.last_seen_at ? c.computer || "Not started yet: run handoff bridge install on it" : `${c.computer} · last seen ${ago(c.last_seen_at)}`],
+    ["Mode", <span key="mode" className={cn(c.mode === "full" && "text-amber-700 dark:text-amber-500")}>{modeText(c.mode)}</span>],
+  ];
+  if (c.folder) rows.splice(1, 0, ["Folder", <span key="folder" className="font-mono text-xs break-all">{c.folder}</span>]);
+  if (c.limit_minutes) rows.push(["Time limit", `${c.limit_minutes} minutes a run`]);
+  if (c.folder) rows.push(["Works for", c.allowed?.length ? `its owner, ${c.allowed.join(", ")}` : "its owner only"]);
+  return (
+    <div className="border-t border-border p-4 text-sm">
+      <div className="mb-2 flex items-center gap-2"><Laptop className="size-4 text-muted-foreground" /><span className="font-medium">On its owner's computer</span></div>
+      <dl className="grid max-w-2xl grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+        {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+    </div>
   );
 }
 

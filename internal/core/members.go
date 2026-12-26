@@ -28,6 +28,7 @@ type MemberOut struct {
 	TakesOn     string       `json:"takes_on,omitempty" jsonschema:"what this agent takes on, in plain words: new tasks that fit are handed to it"`
 	Hosted      bool         `json:"hosted,omitempty" jsonschema:"Handoff runs this agent itself: the workspace's agent, or one with its own instructions"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
+	Computer    *BridgeOut   `json:"computer,omitempty" jsonschema:"for people: the agent is a tool on its owner's own computer"`
 	CreatedAt   string       `json:"created_at"`
 }
 
@@ -65,9 +66,13 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 		if err != nil {
 			return err
 		}
+		bridges, err := c.bridgeOuts()
+		if err != nil {
+			return err
+		}
 		for _, m := range ms {
 			o := c.memberOut(m)
-			o.Hosted = hosted[m.ID]
+			o.Hosted, o.Computer = hosted[m.ID], bridges[m.ID]
 			if m.IsAgent() && !p.Member.IsAgent() && (m.OwnerID == p.Member.ID || p.IsAdmin()) {
 				if o.Webhook, err = c.webhookOut(m.ID); err != nil {
 					return err

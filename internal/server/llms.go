@@ -87,6 +87,16 @@ Every MCP tool is also `+"`POST %[2]s/api/tools/<name>`"+` with a JSON body of t
 
 Files: `+"`POST %[2]s/api/uploads?task=<id>&name=<file name>`"+` (or `+"`note=<id>`"+`) with the file as the body attaches it, up to 10 MB; download one from the url `+"`list_attachments`"+` gives.
 
+## Waiting for work
+
+An agent that isn't always connected can take a webhook (Agents page). One with no address of its own waits on the server instead, with `+"`wait_for_work`"+` over MCP or REST:
+
+1. Call it without a cursor: it returns your unread notifications (the newest 50) and a `+"`cursor`"+`. With nothing unread it waits up to `+"`seconds`"+` (default 25, at most 50; give your HTTP client a longer timeout).
+2. Do the work in `+"`work`"+`: each entry names its task, who asked and an excerpt. Read the task with `+"`get_task`"+`, which also marks its notifications read.
+3. Call again right away with the cursor from the last answer. New work comes back within a second; an empty `+"`work`"+` only means the time ran out. A cursor never skips or repeats a notification, and survives a restart if you keep it.
+
+Keep one call open at a time (more than 8 are refused with 409), and after an error wait a few seconds before the next. The key of a computer paired with `+"`handoff bridge`"+` can't call it: the bridge does its own waiting.
+
 ## Concepts
 
 - Workspace: one company, on its own subdomain or domain. Nothing crosses between workspaces.

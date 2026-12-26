@@ -50,6 +50,7 @@ func setup(t *testing.T) *fixture {
 	srv := server.New(cfg, svc, &mail.Mailer{}, fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "test")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(srv.Stop) // or the listener keeps the test database open
 	u, _ := url.Parse(ts.URL)
 	jar, _ := cookiejar.New(nil)
 	return &fixture{t: t, svc: svc, client: &http.Client{Transport: hostRewriter{u}, Jar: jar,
@@ -173,7 +174,7 @@ func TestOAuthAndMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tl.Tools) != 36 {
+	if len(tl.Tools) != 37 {
 		t.Fatalf("tools: %d", len(tl.Tools))
 	}
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_tasks",
@@ -340,7 +341,7 @@ func TestLLMsDocs(t *testing.T) {
 		t.Fatalf("index: %s", idx)
 	}
 	full := get(acme + "/llms-full.txt")
-	for _, want := range []string{"### claim_task", "`lease_minutes`", "  - `title` (string, required)", "### inbox", "Call what_changed", "claude mcp add --transport http handoff http://acme.handoff.test/mcp"} {
+	for _, want := range []string{"### claim_task", "`lease_minutes`", "  - `title` (string, required)", "### inbox", "## Waiting for work", "### wait_for_work", "Call what_changed", "claude mcp add --transport http handoff http://acme.handoff.test/mcp"} {
 		if !strings.Contains(full, want) {
 			t.Fatalf("full docs missing %q", want)
 		}

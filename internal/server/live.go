@@ -122,6 +122,10 @@ func (h *hub) publish(m liveMsg) {
 	}
 }
 
+func (s *Server) startListening() {
+	s.liveOnce.Do(func() { go s.listen(s.stopping) })
+}
+
 // listen relays Postgres notifications to the hub, reconnecting forever.
 func (s *Server) listen(ctx context.Context) {
 	for ctx.Err() == nil {
@@ -142,6 +146,8 @@ func (s *Server) listenOnce(ctx context.Context) error {
 	if _, err := conn.Exec(ctx, "LISTEN handoff_live"); err != nil {
 		return err
 	}
+	// What came in before this was listening woke nobody.
+	s.Svc.Wake("")
 	for {
 		n, err := conn.Conn().WaitForNotification(ctx)
 		if err != nil {
@@ -149,9 +155,14 @@ func (s *Server) listenOnce(ctx context.Context) error {
 			return err
 		}
 		var m liveMsg
-		if json.Unmarshal([]byte(n.Payload), &m) == nil && m.Org != "" {
-			s.live.publish(m)
+		if json.Unmarshal([]byte(n.Payload), &m) != nil || m.Org == "" {
+			continue
 		}
+		if m.Kind == "work" {
+			s.Svc.Wake(m.Member) // for an agent's waiting call; no screen shows it
+			continue
+		}
+		s.live.publish(m)
 	}
 }
 
@@ -173,7 +184,7 @@ func (s *Server) liveStream(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
-	s.liveOnce.Do(func() { go s.listen(context.Background()) })
+	s.startListening()
 	ch := s.live.sub(p.Org.ID)
 	defer s.live.unsub(p.Org.ID, ch)
 

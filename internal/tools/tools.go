@@ -53,6 +53,10 @@ func def[In, Out any](t Tool, fn func(context.Context, *core.Principal, In) (Out
 			var zero Out
 			return zero, core.ErrGuest
 		}
+		if !p.MayCall(t.Name) {
+			var zero Out
+			return zero, &core.Error{Code: core.ErrForbidden, Msg: "guests can read this task's chat, so only the tools that work on this task are open"}
+		}
 		return fn(ctx, p, in)
 	}
 	t.call = func(ctx context.Context, p *core.Principal, raw json.RawMessage) (any, error) {
@@ -133,6 +137,7 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "restore_task", Agent: true, Description: "Bring a task back from the trash."}, s.Restore),
 		def(Tool{Name: "revert_change", Agent: true, Description: "Undo one change to a task or note by its event id from get_task's or get_note's history: puts back the old title, text, status, due date, todo and so on, or takes back a trash or restore. Fails if the field changed again since. Agents can only revert their own changes. Use it when a person asks to undo a change."}, s.RevertChange),
 		def(Tool{Name: "inbox", Agent: true, ReadOnly: true, Description: "Your notifications: @mentions in comments, tasks assigned to you, and approval requests from your agents. Newest first."}, s.Inbox),
+		def(Tool{Name: "wait_for_work", Agent: true, ReadOnly: true, Description: "Wait for your next notification (a task assigned to you, an @mention, an approval) and hear it within a second, instead of checking inbox over and over. Returns at once when something is new, or empty after the time you give. Call it again with the cursor it returns."}, s.WaitForWork),
 		def(Tool{Name: "mark_read", Agent: true, ReadOnly: true, Description: "Mark inbox notifications read, by id or all at once. Opening a task with get_task also marks its notifications read."}, s.MarkRead),
 		def(Tool{Name: "what_changed", Agent: true, ReadOnly: true, Description: "What other people and agents changed on tasks you can see since your last call (oldest first). Call it at the start of a session to catch up."}, s.WhatChanged),
 		def(Tool{Name: "watch_task", Agent: true, Guest: true, ReadOnly: true, Description: "Show others you have a task open for the next 30 seconds, optionally typing a comment. Returns who else is there."}, s.WatchTask),
@@ -140,6 +145,7 @@ func All(s *core.Service) []*Tool {
 
 		def(Tool{Name: "list_automation_runs", Agent: true, ReadOnly: true, Description: "The run history of an automation (a repeating task), newest first: why each run started, its steps, how it ended and why, and the tasks it created or changed."}, s.ListAutomationRuns),
 
+		def(Tool{Name: "stop_run", Description: "Stop the work an agent on someone's own computer is doing, or is about to do, for a task."}, s.StopRun),
 		def(Tool{Name: "search", ReadOnly: true, Description: "Find tasks, notes, people and projects at once, each group best match first."}, s.Search),
 		def(Tool{Name: "get_sidebar", ReadOnly: true, Description: "Your own sidebar: what you pinned, and your sections with their projects."}, s.GetSidebar),
 		def(Tool{Name: "set_sidebar", Description: "Replace your own sidebar's pins and sections."}, s.SetSidebar),
@@ -216,7 +222,7 @@ func Server(all []*Tool, version string, p *core.Principal) *mcp.Server {
 		Instructions: "Handoff is " + p.Org.Name + "'s shared task list for people and agents. Call get_context first and follow its guidelines.",
 	})
 	for _, t := range all {
-		if t.Agent {
+		if t.Agent && p.MayCall(t.Name) {
 			t.add(s, p)
 		}
 	}

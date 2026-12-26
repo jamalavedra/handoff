@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joalavedra/handoff/internal/beads"
+	"github.com/joalavedra/handoff/internal/bridge"
 	"github.com/joalavedra/handoff/internal/config"
 	"github.com/joalavedra/handoff/internal/core"
 	"github.com/joalavedra/handoff/internal/db"
@@ -31,6 +32,7 @@ const usage = `handoff — one task list for a company's people and agents
   handoff create-org -slug acme -email a@acme.com [-name Acme]
   handoff bd import -org acme -as a@acme.com [-project Inbox] < .beads/issues.jsonl
   handoff bd export -org acme -as a@acme.com [-project Inbox] > issues.jsonl
+  handoff bridge                                 let Claude Code and Codex on your computer work on tasks
 
 Configuration is read from the environment; see README.md.
 `
@@ -50,6 +52,8 @@ func main() {
 		err = createOrg(args)
 	case "bd":
 		err = bd(args)
+	case "bridge":
+		err = bridge.Main(args)
 	case "version":
 		fmt.Println(version)
 	default:
@@ -91,8 +95,10 @@ func serve() error {
 	}
 	go svc.RunTriage(ctx)
 	go svc.RunWebhooks(ctx)
+	go svc.RunBridges(ctx)
 	srv := server.New(cfg, svc, &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}, static, version)
 	hs := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs.RegisterOnShutdown(srv.Stop)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

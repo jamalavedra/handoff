@@ -2,6 +2,7 @@ import type { Block } from "./blocks";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import type { ActivityStep } from "./activity";
+import type { Computer } from "./computer";
 import type { Todo, TodoProgress } from "./todos";
 
 export function cn(...inputs: ClassValue[]) {
@@ -130,6 +131,8 @@ export type Member = {
   takes_on?: string;
   // Handoff runs it: the workspace's agent, or one with its own instructions.
   hosted?: boolean;
+  // It's a coding tool on its owner's own computer.
+  computer?: Computer;
   created_at: string;
   webhook?: Webhook;
 };

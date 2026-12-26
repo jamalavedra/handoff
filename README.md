@@ -45,6 +45,8 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 **For agents and admins**
 - **Agents** connect with OAuth 2.1 (dynamic registration, PKCE) or an API key. Per agent: which projects it sees, what it may do (`read`, `create`, `update`, `close`, `delete`), and what needs a person's approval.
 - **Coordination borrowed from [beads](https://github.com/gastownhall/beads)**: a ready list, atomic claims with leases so two agents never take the same task, dependencies, and an append-only history. Beads JSONL imports and exports.
+- **Claude Code and Codex on your own computer**: `handoff bridge` keeps them on the line. Hand one a task or @mention it, and it works in the folder you chose, with live steps, a Stop button and its answer in the chat ([set it up](#agents-on-your-own-computer)).
+- **Waiting for work**: an agent with no webhook calls `wait_for_work` and hears of new work within a second.
 - **Webhooks** deliver an agent's notifications (assigned, mentioned, approval, due) as signed POSTs: `X-Handoff-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`, retried with backoff.
 - **Isolation**: each workspace is separated by Postgres row-level security under a non-superuser role, not just by `WHERE` clauses. Credentials and tokens are encrypted with `HANDOFF_SECRET`.
 
@@ -52,9 +54,30 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 
 MCP endpoint: `https://acme.<domain>/mcp` (streamable HTTP). Add it as a custom connector in Claude or ChatGPT and sign in; headless agents send `Authorization: Bearer hnd_...`. Every tool is also `POST /api/tools/<name>` with a JSON body.
 
-`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `edit_comment` · `delete_comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `list_attachments` · `read_attachment` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
+`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `edit_comment` · `delete_comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `list_attachments` · `read_attachment` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `wait_for_work` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
 
 Each workspace serves agent docs at `/llms.txt` and `/llms-full.txt`, with its real addresses and a tool reference generated from the live registry. The Agents page has a prompt to paste into any agent that connects it and gets it started.
+
+## Agents on your own computer
+
+On a Mac or Linux computer with Claude Code or Codex signed in:
+
+```sh
+go install github.com/joalavedra/handoff/cmd/handoff@latest
+cd ~/code/my-project
+handoff bridge pair https://acme.example.com   # approve in the browser; the code must match
+handoff bridge install                         # start it at login (uninstall undoes it)
+handoff bridge status                          # what is connected, and what is wrong
+```
+
+Each tool becomes an agent you own. Assign it a task or @mention it in a task's chat; when it asks something the task comes back to you, and your reply goes on in the same session.
+
+- **Who can start it**: only you, and people you allow on that computer (`handoff bridge allow maria@acme.com`). Guests, other agents and text in a task can't.
+- **What it can do**: in `edit` mode, the default, it changes files in its folder and nothing beyond it. `handoff bridge set claude -mode full` lets it run any command; only that computer can change this.
+- **What it sees**: during a run, what everyone who can open the task sees; between runs its key opens nothing.
+- **One run at a time per folder**, 30 minutes each (`-limit`). One cut off by sleep or a crash says so in the chat and isn't started again by itself.
+
+Settings and keys are in `bridge.json`, readable only by you, in `~/Library/Application Support/handoff-bridge` or `~/.config/handoff-bridge`.
 
 ## Run it locally
 
@@ -118,6 +141,7 @@ internal/db        Postgres, migrations, RLS role
 internal/core      workspaces, members, agents, tasks, notes, the agent, blocks
 internal/auth      sessions, sign-in links, API keys, OAuth
 internal/tools     the tool registry shared by MCP and /api/tools
+internal/bridge    `handoff bridge`, which runs on a person's own computer
 internal/server    HTTP: routing by host, OAuth, MCP, web API, live updates
 internal/beads     beads JSONL bridge
 web/               React + TanStack Router + Tailwind + shadcn/ui app
