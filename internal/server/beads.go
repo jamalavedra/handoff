@@ -14,7 +14,7 @@ func (s *Server) beadsExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="issues.jsonl"`)
-	if _, err := beads.Export(r.Context(), s.Svc, p, r.URL.Query().Get("project"), w); err != nil {
+	if _, _, err := beads.Export(r.Context(), s.Svc, p, r.URL.Query().Get("project"), w); err != nil {
 		writeCoreErr(w, err)
 	}
 }

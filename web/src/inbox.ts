@@ -5,7 +5,7 @@ import type { Notification } from "./lib";
 
 const ownRow = new Set<Notification["kind"]>(["mention", "assigned", "approval"]);
 
-export const verb = { mention: "mentioned you in", assigned: "assigned you", approval: "needs your approval on", agent_done: "finished" } as const;
+export const verb = { mention: "mentioned you in", assigned: "assigned you", approval: "needs your approval on", agent_done: "finished", followed: "changed" } as const;
 
 // A row is its newest notification, with everything folded into it (itself first).
 export type Row = Notification & { all: Notification[] };
@@ -13,15 +13,16 @@ export type Row = Notification & { all: Notification[] };
 export function fold(items: Notification[]): Row[] {
   const rows: Row[] = [];
   const open = new Map<string, Row>();
+  const about = (n: Notification) => n.note_id ?? n.task_id;
   for (const n of items) { // newest first
-    const row = n.read || ownRow.has(n.kind) ? undefined : open.get(n.task_id);
+    const row = n.read || ownRow.has(n.kind) ? undefined : open.get(about(n));
     if (row) {
       row.all.push(n);
       continue;
     }
     const fresh = { ...n, all: [n] };
     rows.push(fresh);
-    if (!n.read && !ownRow.has(n.kind)) open.set(n.task_id, fresh);
+    if (!n.read && !ownRow.has(n.kind)) open.set(about(n), fresh);
   }
   return rows;
 }

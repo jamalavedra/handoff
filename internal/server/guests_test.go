@@ -2,12 +2,10 @@ package server_test
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +18,7 @@ import (
 
 // guestTools is everything a guest may call. A tool added to the registry is closed to guests unless
 // it's marked Guest there and listed here: do both only if it reaches nothing but shared tasks.
-var guestTools = []string{"comment", "get_task", "react", "shared_tasks", "watch_task"}
+var guestTools = []string{"comment", "get_task", "react", "register_device", "shared_tasks", "unregister_device", "watch_task"}
 
 // guestFixture is a workspace with one shared and one hidden task, and a browser signed in as each side.
 type guestFixture struct {
@@ -107,7 +105,7 @@ func TestGuestRoutes(t *testing.T) {
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/api/oauth/request/x"}, {"POST", "/api/oauth/consent"}, {"GET", "/oauth/mcp/callback?state=x&code=y"},
 		{"GET", "/api/agents/x/keys"}, {"POST", "/api/agents/x/keys"}, {"DELETE", "/api/agents/x/keys/y"},
-		{"GET", "/api/beads/export"}, {"POST", "/api/beads/import"},
+		{"GET", "/api/beads/export"}, {"POST", "/api/beads/import"}, {"POST", "/api/app/code"},
 	} {
 		if code, out := g.do(r.method, g.acme+r.path, map[string]any{}, nil); code != 403 {
 			t.Errorf("%s %s: %d %v", r.method, r.path, code, out)
@@ -174,7 +172,6 @@ func TestGuestFiles(t *testing.T) {
 
 func TestGuestLiveStreamAndRevoke(t *testing.T) {
 	g := guestSetup(t)
-	g.endListener()
 	req, _ := http.NewRequest("GET", g.acme+"/api/live", nil)
 	resp, err := g.client.Do(req)
 	if err != nil || resp.StatusCode != 200 {
@@ -282,23 +279,4 @@ func (g *guestFixture) sql(q string, args ...any) {
 	if err != nil {
 		g.t.Error(err)
 	}
-}
-
-// endListener drops the server's LISTEN connection when the test ends: it's held for the server's
-// life, and closing the test database waits for it.
-func (g *guestFixture) endListener() {
-	g.t.Cleanup(func() {
-		ctx := context.Background()
-		var db string
-		_ = g.svc.DB.Pool.QueryRow(ctx, `SELECT current_database()`).Scan(&db)
-		c, err := pgx.Connect(ctx, os.Getenv("HANDOFF_TEST_DATABASE_URL"))
-		if err != nil {
-			g.t.Error(err)
-			return
-		}
-		defer c.Close(ctx)
-		if _, err := c.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND query LIKE 'LISTEN%'`, db); err != nil {
-			g.t.Error(err)
-		}
-	})
 }

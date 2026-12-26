@@ -39,13 +39,24 @@ type Server struct {
 
 	live     *hub
 	liveOnce sync.Once
+	stopping context.Context // ends the listener, whose connection would keep the database from closing
+	stop     context.CancelFunc
 }
 
 func New(cfg *config.Config, svc *core.Service, m *mail.Mailer, static fs.FS, version string) *Server {
 	all := tools.All(svc)
-	return &Server{Cfg: cfg, Svc: svc, Auth: &auth.Store{DB: svc.DB}, Mail: m, Static: static, Version: version,
+	srv := &Server{Cfg: cfg, Svc: svc, Auth: &auth.Store{DB: svc.DB}, Mail: m, Static: static, Version: version,
 		tools: all, byName: tools.ByName(all), limiter: newLimiter(10, time.Minute),
 		live: &hub{subs: map[string]map[chan liveMsg]struct{}{}}}
+	srv.stopping, srv.stop = context.WithCancel(context.Background())
+	svc.OnWait = srv.startListening
+	return srv
+}
+
+// Stop ends what outlives a request, for a server that is shutting down: the listener and waiting calls.
+func (s *Server) Stop() {
+	s.stop()
+	s.Svc.StopWaiting()
 }
 
 type ctxKey int
@@ -64,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	apex.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"apex": true, "base_host": s.Cfg.BaseHost(), "signup": s.Cfg.AllowSignup})
 	})
+	apex.HandleFunc("POST /api/mail/inbound", s.mailInbound)
 	apex.HandleFunc("GET /auth/google/callback", s.googleCallback)
 	apex.HandleFunc("GET /llms.txt", s.llms)
 	apex.HandleFunc("GET /llms-full.txt", s.llmsFull)
@@ -81,9 +93,16 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("POST /oauth/revoke", s.revoke)
 	org.Handle("/mcp", s.mcp())
 	org.HandleFunc("POST /api/login", s.login)
+	org.HandleFunc("POST /api/app/code", s.appCode)
+	org.HandleFunc("POST /api/app/redeem", s.appRedeem)
+	org.HandleFunc("GET /api/app/push", s.appPush)
 	org.HandleFunc("GET /auth/verify", s.verifyPage)
 	org.HandleFunc("POST /auth/verify", s.verify)
+	org.HandleFunc("GET /unsubscribe", s.unsubscribePage)
+	org.HandleFunc("POST /unsubscribe", s.unsubscribe)
 	org.HandleFunc("GET /auth/google", s.googleStart)
+	org.HandleFunc("GET /auth/company", s.companyStart)
+	org.HandleFunc("GET /auth/company/callback", s.companyCallback)
 	org.HandleFunc("POST /api/logout", s.logout)
 	org.HandleFunc("GET /api/me", s.me)
 	org.HandleFunc("POST /api/tools/{name}", s.callTool)
@@ -91,13 +110,20 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("GET /api/image", s.blockImage)
 	org.HandleFunc("POST /api/uploads", s.upload)
 	org.HandleFunc("GET /api/files/{id}", s.file)
+	org.HandleFunc("POST /api/mail/inbound", s.mailInbound)
 	org.HandleFunc("GET /api/oauth/request/{id}", s.oauthRequest)
 	org.HandleFunc("POST /api/oauth/consent", s.consent)
 	org.HandleFunc("GET /api/agents/{id}/keys", s.listKeys)
 	org.HandleFunc("POST /api/agents/{id}/keys", s.createKey)
 	org.HandleFunc("DELETE /api/agents/{id}/keys/{key}", s.revokeKey)
+	org.HandleFunc("GET /api/bridge", s.bridgeStatus)
+	org.HandleFunc("POST /api/bridge/poll", s.bridgePoll)
+	org.HandleFunc("POST /api/bridge/runs/{id}/start", s.bridgeStart)
+	org.HandleFunc("POST /api/bridge/runs/{id}/step", s.bridgeStep)
+	org.HandleFunc("POST /api/bridge/runs/{id}/finish", s.bridgeFinish)
 	org.HandleFunc("GET /api/beads/export", s.beadsExport)
 	org.HandleFunc("POST /api/beads/import", s.beadsImport)
+	org.HandleFunc("POST /api/import", s.importFile)
 	org.HandleFunc("GET /llms.txt", s.llms)
 	org.HandleFunc("GET /llms-full.txt", s.llmsFull)
 	org.Handle("/", s.spa())
@@ -226,17 +252,20 @@ func (s *Server) agentPrincipal(r *http.Request, via string) (*core.Principal, e
 	if tok == "" {
 		return nil, auth.ErrInvalid
 	}
-	var id string
+	var p *core.Principal
 	var err error
 	if strings.HasPrefix(tok, auth.APIKeyPrefix) {
-		id, err = s.Auth.APIKeyMember(r.Context(), org.ID, tok)
+		p, err = s.keyPrincipal(r, via)
 	} else {
-		id, _, err = s.Auth.AccessTokenMember(r.Context(), org.ID, tok)
+		var id string
+		if id, _, err = s.Auth.AccessTokenMember(r.Context(), org.ID, tok); err == nil {
+			p, err = s.Svc.Principal(r.Context(), org, id, via)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.Svc.Principal(r.Context(), org, id, via)
+	return s.Svc.KeyPrincipal(r.Context(), p, tok)
 }
 
 func (s *Server) sessionPrincipal(r *http.Request) (*core.Principal, error) {
@@ -256,6 +285,7 @@ func (s *Server) sessionPrincipal(r *http.Request) (*core.Principal, error) {
 	if p.Member.IsAgent() {
 		return nil, auth.ErrInvalid
 	}
+	p.Session = auth.Hash(c.Value)
 	return p, nil
 }
 
@@ -274,6 +304,10 @@ func (s *Server) apiPrincipal(w http.ResponseWriter, r *http.Request) *core.Prin
 func (s *Server) anyPrincipal(w http.ResponseWriter, r *http.Request) *core.Principal {
 	if bearer(r) != "" {
 		p, err := s.agentPrincipal(r, "api")
+		if errors.Is(err, core.ErrNoRun) {
+			writeCoreErr(w, err)
+			return nil
+		}
 		if err != nil {
 			writeErr(w, 401, "invalid or expired token")
 			return nil
@@ -339,6 +373,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		"google":   s.Cfg.GoogleClientID != "",
 		"base_url": s.Cfg.URLForHost(r.Host),
 	}
+	company, required, err := s.Svc.SignInOptions(r.Context(), org)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	base["company_sign_in"], base["company_required"] = company, required
 	p, err := s.sessionPrincipal(r)
 	if err != nil {
 		base["member"] = nil
@@ -433,6 +473,10 @@ func (s *Server) mcp() http.Handler {
 		DisableLocalhostProtection: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.agentPrincipal(r, "mcp")
+		if errors.Is(err, core.ErrNoRun) {
+			writeCoreErr(w, err)
+			return
+		}
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.resourceMetadataURL(r)+`"`)
 			writeErr(w, 401, "authentication required: add this URL to your MCP client to sign in, or send an agent API key as a Bearer token")

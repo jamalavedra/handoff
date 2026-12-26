@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/joalavedra/handoff/internal/config"
@@ -50,6 +51,7 @@ func setup(t *testing.T) *fixture {
 	srv := server.New(cfg, svc, &mail.Mailer{}, fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "test")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(srv.Stop) // or the listener keeps the test database open
 	u, _ := url.Parse(ts.URL)
 	jar, _ := cookiejar.New(nil)
 	return &fixture{t: t, svc: svc, client: &http.Client{Transport: hostRewriter{u}, Jar: jar,
@@ -173,7 +175,7 @@ func TestOAuthAndMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tl.Tools) != 36 {
+	if len(tl.Tools) != 37 {
 		t.Fatalf("tools: %d", len(tl.Tools))
 	}
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_tasks",
@@ -340,7 +342,7 @@ func TestLLMsDocs(t *testing.T) {
 		t.Fatalf("index: %s", idx)
 	}
 	full := get(acme + "/llms-full.txt")
-	for _, want := range []string{"### claim_task", "`lease_minutes`", "  - `title` (string, required)", "### inbox", "Call what_changed", "claude mcp add --transport http handoff http://acme.handoff.test/mcp"} {
+	for _, want := range []string{"### claim_task", "`lease_minutes`", "  - `title` (string, required)", "### inbox", "## Waiting for work", "### wait_for_work", "Call what_changed", "claude mcp add --transport http handoff http://acme.handoff.test/mcp"} {
 		if !strings.Contains(full, want) {
 			t.Fatalf("full docs missing %q", want)
 		}
@@ -358,9 +360,7 @@ func TestLLMsDocs(t *testing.T) {
 func TestLoginLinkAddsMemberOnlyOnOpen(t *testing.T) {
 	f := setup(t)
 	acme := f.signup("acme")
-	if code, out := f.do("POST", acme+"/api/tools/update_org", map[string]string{"allowed_email_domain": "acme.test"}, nil); code != 200 {
-		t.Fatalf("update_org: %d %v", code, out)
-	}
+	f.domain(acme, "acme.test", "open")
 	has := func(email string) bool {
 		t.Helper()
 		code, out := f.do("POST", acme+"/api/tools/list_members", map[string]any{}, nil)
@@ -403,5 +403,16 @@ func TestLoginLinksPerEmailCapped(t *testing.T) {
 	}
 	if last["sent"] != true || last["dev_link"] != nil {
 		t.Fatalf("sixth link in 15 minutes: %v", last)
+	}
+}
+
+// inOrg runs one statement in a workspace, for what a test can't reach over HTTP.
+func (f *fixture) inOrg(org, sql string, args ...any) {
+	f.t.Helper()
+	if err := f.svc.DB.InOrg(f.t.Context(), org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.t.Context(), sql, args...)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
 	}
 }

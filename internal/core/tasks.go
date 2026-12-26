@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
@@ -64,6 +65,7 @@ type TaskOut struct {
 	RunAt          string        `json:"run_at,omitempty" jsonschema:"HH:MM: when a repeating task assigned to an agent starts on its due date"`
 	Timezone       string        `json:"timezone,omitempty" jsonschema:"the timezone run_at is in"`
 	Paused         bool          `json:"paused,omitempty" jsonschema:"a repeating task that doesn't start on its own for now"`
+	Orphaned       bool          `json:"orphaned,omitempty" jsonschema:"an automation whose maker has left: it doesn't run until a person takes it over"`
 	WaitingOn      *MemberRef    `json:"waiting_on,omitempty" jsonschema:"the person the workspace's agent handed this back to for their input"`
 	Todos          []TodoOut     `json:"todos,omitempty" jsonschema:"the task's steps, in order (get_task)"`
 	TodoProgress   *TodoProgress `json:"todo_progress,omitempty" jsonschema:"how many todos are done, when it has any"`
@@ -113,7 +115,8 @@ const agentNote = `coalesce((SELECT left(cm.body, 200) FROM comments cm
 const unseen = `EXISTS (SELECT 1 FROM events e WHERE e.org_id = t.org_id AND e.task_id = t.id
 	AND e.actor_id::text <> current_setting('app.member_id', true) AND e.created_at > coalesce(
 		(SELECT s.seen_at FROM task_seen s WHERE s.org_id = t.org_id AND s.task_id = t.id AND s.member_id::text = current_setting('app.member_id', true)),
-		(SELECT m.seen_baseline FROM members m WHERE m.org_id = t.org_id AND m.id::text = current_setting('app.member_id', true))))`
+		(SELECT m.seen_baseline FROM members m WHERE m.org_id = t.org_id AND m.id::text = current_setting('app.member_id', true))))
+	AND NOT ` + muted
 
 // readyCond matches tasks someone can start now.
 const readyCond = `t.deleted_at IS NULL
@@ -157,7 +160,7 @@ func (c *call) out(r *taskRow, withBody bool) TaskOut {
 		CreatedBy: c.ref(r.CreatedBy), OnBehalfOf: c.ref(r.OnBehalfOf), CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.Updated),
 		ClosedAt: ts(r.ClosedAt), CloseReason: r.CloseReason, DeletedAt: ts(r.DeletedAt),
 		BlockedBy: nonNil(r.BlockedBy), Blocks: nonNil(r.Blocks), Unseen: r.Unseen,
-		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
+		Triage: r.Triage, TriageError: r.TriageError, AgentNote: r.AgentNote, Repeat: r.Repeat, RunAt: r.RunAt, Paused: r.Paused, Orphaned: c.orphaned(r), WaitingOn: c.ref(r.WaitingOn), Props: c.propsOut(r),
 		URL: c.s.Cfg.OrgURL(c.p.Org.Slug) + "/tasks/" + r.ID,
 	}
 	if p := c.projects[r.ProjectID]; p != nil {
@@ -424,12 +427,6 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		} else {
 			where += " AND t.deleted_at IS NULL"
 		}
-		var rank string
-		if q := strings.TrimSpace(in.Query); q != "" {
-			var match string
-			match, rank = matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "t.id", "t.title", "t.body")
-			where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
-		}
 		if in.Project != "" {
 			pr, err := c.resolveProject(in.Project)
 			if err != nil {
@@ -495,18 +492,27 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		where += w
 		args = append(args, a...)
 		order := "t.status IN ('done', 'cancelled'), t.priority, t.due_at NULLS LAST, t.created_at"
-		if rank != "" {
-			order = rank + " + " + fmt.Sprintf(seenBoost, "task", "t") + " DESC, " + order
-		}
+		q := strings.TrimSpace(in.Query)
+		byScore := true
 		switch in.Sort {
 		case "":
 		case "recent":
+			byScore = false
 			order = "coalesce(t.closed_at, t.updated_at) DESC, t.created_at DESC"
 		default:
 			return errf(ErrInvalid, "sort must be empty or recent")
 		}
-		add(" ORDER BY "+order+" LIMIT $%d", clampLimit(in.Limit, 50, 500))
-		add(" OFFSET $%d", max(in.Offset, 0))
+		limit, offset := clampLimit(in.Limit, 50, 500), max(in.Offset, 0)
+		if q != "" {
+			// Found first, then read: only the ones shown are worth loading whole.
+			ids, err := c.bestMatches("tasks", "t", q, where, byScore, order, args, limit, offset)
+			if err != nil {
+				return err
+			}
+			where, args = "t.id = ANY($1) ORDER BY array_position($1, t.id)", []any{ids}
+		} else {
+			where += fmt.Sprintf(" ORDER BY %s LIMIT %d OFFSET %d", order, limit, offset)
+		}
 		rs, err := c.queryTasks(where, args...)
 		if err != nil {
 			return err
@@ -537,6 +543,7 @@ type CommentOut struct {
 	// Activity is what the agent did while working on this message, in order.
 	Activity []ActivityStep `json:"activity,omitempty"`
 	ReplyTo  *ReplyRef      `json:"reply_to,omitempty" jsonschema:"the message this one replies to"`
+	Passage  *PassageRef    `json:"passage,omitempty" jsonschema:"the part of the task's text it's about"`
 }
 
 // ReplyRef is the message a comment replies to: who wrote it and the part replied to (the quote, or
@@ -571,6 +578,7 @@ type TaskDetailOut struct {
 	Events   []EventOut   `json:"events"`
 	Here     []HereOut    `json:"here" jsonschema:"others who have this task open right now"`
 	Viewed   []ViewedOut  `json:"viewed,omitempty" jsonschema:"for people: when others last opened it"`
+	Run      *RunNowOut   `json:"run,omitempty" jsonschema:"for people: work on this task waiting for, or going on, on someone's own computer"`
 }
 
 func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskDetailOut, error) {
@@ -613,22 +621,24 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 			return err
 		}
 		rows, err := c.tx.Query(c.ctx, `SELECT c.id, c.author_id::text, coalesce(c.on_behalf_of::text, ''), c.body, c.created_at, c.edited_at, c.lookups, c.activity, c.options, c.blocks,
-				coalesce(rc.id::text, ''), coalesce(rc.author_id::text, ''), coalesce(c.quote, ''), coalesce(rc.body, ''), rc.deleted_at IS NOT NULL
+				coalesce(rc.id::text, ''), coalesce(rc.author_id::text, ''), coalesce(c.quote, ''), coalesce(rc.body, ''), rc.deleted_at IS NOT NULL, c.passage, c.passage_before
 			FROM comments c LEFT JOIN comments rc ON rc.id = c.reply_to WHERE c.task_id = $1 AND c.deleted_at IS NULL ORDER BY c.created_at`, r.ID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var co CommentOut
-			var author, obo, replyID, replyAuthor, quote, replyBody string
+			var author, obo, replyID, replyAuthor, quote, replyBody, before string
+			var passage *string
 			var at time.Time
 			var edited *time.Time
 			var replyDeleted bool
-			if err := rows.Scan(&co.ID, &author, &obo, &co.Body, &at, &edited, &co.Lookups, &co.Activity, &co.Options, &co.Blocks, &replyID, &replyAuthor, &quote, &replyBody, &replyDeleted); err != nil {
+			if err := rows.Scan(&co.ID, &author, &obo, &co.Body, &at, &edited, &co.Lookups, &co.Activity, &co.Options, &co.Blocks, &replyID, &replyAuthor, &quote, &replyBody, &replyDeleted, &passage, &before); err != nil {
 				rows.Close()
 				return err
 			}
 			co.Author, co.OnBehalfOf, co.CreatedAt, co.EditedAt, co.Reactions = c.ref(author), c.ref(obo), ts(&at), ts(edited), []ReactionOut{}
+			co.Passage = readPassage(r.Body, passage, before)
 			if replyDeleted {
 				co.ReplyTo = &ReplyRef{ID: replyID, Author: c.ref(replyAuthor), Excerpt: messageDeleted, Deleted: true}
 			} else if replyID != "" {
@@ -641,6 +651,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		}
 		rows.Close()
 		if err := c.loadReactions(out.Comments); err != nil {
+			return err
+		}
+		if out.Run, err = c.activeRun(r.ID); err != nil {
 			return err
 		}
 		// The newest events, oldest first.
@@ -671,6 +684,8 @@ type NewTask struct {
 	Parent     string   `json:"parent,omitempty" jsonschema:"parent task id"`
 	BlockedBy  []string `json:"blocked_by,omitempty" jsonschema:"ids of tasks that must finish first; may reference external_ids from this batch"`
 	ExternalID string   `json:"external_id,omitempty" jsonschema:"your stable id for this task; repeating it returns the existing task instead of a duplicate"`
+	// From another list: its words are someone else's, so it's kept as written, tells nobody and starts nothing.
+	Imported bool `json:"-"`
 }
 
 type CreateTasksIn struct {
@@ -709,7 +724,7 @@ func (s *Service) CreateTasks(ctx context.Context, p *Principal, in CreateTasksI
 		byExt := map[string]string{}
 		fresh := make([]bool, len(in.Tasks))
 		for i, nt := range in.Tasks {
-			c.triage = triage && (!p.Member.IsAgent() || nt.Assignee == "")
+			c.triage = triage && !nt.Imported && (!p.Member.IsAgent() || nt.Assignee == "")
 			id, created, err := c.createOne(nt)
 			if err != nil {
 				return fmt.Errorf("task %d (%q): %w", i+1, nt.Title, err)
@@ -1030,8 +1045,11 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 				}
 			}
 		}
-		if assignee != nil {
+		if assignee != nil && !nt.Imported {
 			if err := c.notify(c.members[*assignee], "assigned", id, title); err != nil {
+				return "", false, err
+			}
+			if _, err := c.askBridge(c.members[*assignee], bridgeAsk{task: id, kind: "assigned", explicit: true, repeats: repeat != ""}); err != nil {
 				return "", false, err
 			}
 			if err := c.startNew(id, c.members[*assignee], repeat != "", triage != nil); err != nil {
@@ -1246,14 +1264,17 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 	if err := c.notify(newAssignee, "assigned", r.ID, r.Title); err != nil {
 		return nil, err
 	}
+	repeats := r.Repeat != ""
+	if in.Repeat != nil {
+		repeats = changed["repeat"] != ""
+	}
+	if _, err := c.askBridge(newAssignee, bridgeAsk{task: r.ID, kind: "assigned", explicit: true, repeats: repeats}); err != nil {
+		return nil, err
+	}
 	if person := c.asker(newAssignee); person != nil {
 		hosted, err := c.hosted()
 		if err != nil {
 			return nil, err
-		}
-		repeats := r.Repeat != ""
-		if in.Repeat != nil {
-			repeats = changed["repeat"] != ""
 		}
 		// An automation starts on its schedule, or with Run now.
 		if hosted[newAssignee.ID] && !repeats {
@@ -1501,6 +1522,11 @@ type CommentIn struct {
 	// A reply to another message in the task's chat, optionally about one part of it.
 	ReplyTo string `json:"reply_to,omitempty" jsonschema:"optional id of the comment (from get_task) this replies to"`
 	Quote   string `json:"quote,omitempty" jsonschema:"optional excerpt of that comment the reply is about"`
+	// A message about one part of the task's own text.
+	Passage string `json:"passage,omitempty" jsonschema:"optional part of the task's text (body) this is about, as it reads"`
+	Before  string `json:"before,omitempty" jsonschema:"with passage: a few words just before it, when it appears more than once"`
+
+	Imported bool `json:"-"` // as in NewTask
 
 	extra commentExtra // set by the agent's own replies
 }
@@ -1515,6 +1541,8 @@ type commentExtra struct {
 	blocks   []Block
 
 	replyTo, quote string // the message this replies to, and the part of it quoted
+	passage        *PassageRef
+	imported       bool
 }
 
 // maxQuote is how much of a message a reply can quote.
@@ -1540,7 +1568,11 @@ func (s *Service) Comment(ctx context.Context, p *Principal, in CommentIn) (Task
 			return err
 		}
 		x := in.extra
+		x.imported = in.Imported
 		x.replyTo, x.quote = strings.TrimSpace(in.ReplyTo), in.Quote
+		if x.passage, err = newPassage(r.Body, in.Passage, in.Before); err != nil {
+			return err
+		}
 		return c.addComment(r.ID, in.Body, x)
 	})
 	if err != nil {
@@ -1585,13 +1617,17 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 			quote = &q
 		}
 	}
-	if err := c.tx.QueryRow(c.ctx, `INSERT INTO comments (org_id, task_id, author_id, on_behalf_of, body, lookups, activity, options, blocks, reply_to, quote)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		RETURNING id::text`, c.p.Org.ID, taskID, c.p.Member.ID, c.p.onBehalfOf(), body, lk, act, opts, blocks, replyTo, quote).Scan(&commentID); err != nil {
+	passage, before := x.passage.columns()
+	if err := c.tx.QueryRow(c.ctx, `INSERT INTO comments (org_id, task_id, author_id, on_behalf_of, body, lookups, activity, options, blocks, reply_to, quote, passage, passage_before)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		RETURNING id::text`, c.p.Org.ID, taskID, c.p.Member.ID, c.p.onBehalfOf(), body, lk, act, opts, blocks, replyTo, quote, passage, before).Scan(&commentID); err != nil {
 		return err
 	}
 	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET updated_at = now() WHERE id = $1`, taskID); err != nil {
 		return err
+	}
+	if x.imported {
+		return nil
 	}
 	// The person the agent did this for hears that it's done (once: not also as a mention).
 	if err := c.notifyDone(x.done, taskID, commentID, body); err != nil {
@@ -1617,6 +1653,20 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 			return err
 		}
 	}
+	bridged, err := c.bridged()
+	if err != nil {
+		return err
+	}
+	if c.p.Member.IsAgent() || c.p.IsGuest() {
+		// Neither starts work on someone's computer; mentioned by one, its agent says so.
+		for _, m := range mentioned {
+			if bridged[m.ID] {
+				if _, err := c.askBridge(m, bridgeAsk{task: taskID, kind: "message", comment: &commentID}); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// A person talking to an agent Handoff runs, the workspace's own or a persona (by @mention, or on a
 	// task it owns), gets an answer from it in this chat, once this comment is committed.
 	if !c.p.Member.IsAgent() && !c.p.IsGuest() {
@@ -1624,10 +1674,13 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		if err != nil {
 			return err
 		}
+		// Those on someone's own computer are talked to the same way.
+		answers := maps.Clone(hosted)
+		maps.Copy(answers, bridged)
 		// The agent handed this back for the person's input: their answer hands it to the agent again.
 		var agentID string
 		if waitingOn == c.p.Member.ID {
-			if agentID, err = c.handedBackBy(taskID, hosted); err != nil {
+			if agentID, err = c.handedBackBy(taskID, answers); err != nil {
 				return err
 			}
 		}
@@ -1640,14 +1693,21 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 				return err
 			}
 		}
-		for _, id := range asked(hosted, mentioned, assignee, agentID) {
+		for _, id := range asked(answers, mentioned, assignee, agentID) {
+			if bridged[id] {
+				explicit := id == agentID || slices.ContainsFunc(mentioned, func(m *Member) bool { return m.ID == id })
+				if _, err := c.askBridge(c.members[id], bridgeAsk{task: taskID, kind: "message", comment: &commentID, explicit: explicit}); err != nil {
+					return err
+				}
+				continue
+			}
 			// Stored with the comment, so the request outlives a full queue or a restart.
 			if err := c.requestAgent(agentRequest{kind: "reply", task: taskID, agent: id, author: c.p.Member, comment: &commentID}); err != nil {
 				return err
 			}
 		}
 		// Talking on the agent's own task may be worth remembering: capture the chat once it quiets.
-		if hosted[assignee] || resume {
+		if hosted[assignee] || hosted[agentID] {
 			dueNow, err := enqueueCapture(c.ctx, c.tx, c.p.Org.ID, taskID, c.p.Member.ID)
 			if err != nil {
 				return err

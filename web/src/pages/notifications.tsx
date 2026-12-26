@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AtSign, CheckCheck, ShieldQuestion, Sparkles, UserPlus } from "lucide-react";
+import { AtSign, BellRing, CheckCheck, ShieldQuestion, Sparkles, UserPlus } from "lucide-react";
 import { ago, api, cn, type Notification } from "../lib";
 import { fold, who } from "../inbox";
 import { Avatar, Card, Empty, ErrorText, PageHeader } from "../components/app";
@@ -14,7 +14,7 @@ export const useInbox = () => useQuery({ queryKey: ["inbox"], queryFn: () => api
 
 const rowClass = "flex items-start gap-3 px-4 py-3 hover:bg-muted";
 
-const icon = { mention: AtSign, assigned: UserPlus, approval: ShieldQuestion, agent_done: Sparkles } as const;
+const icon = { mention: AtSign, assigned: UserPlus, approval: ShieldQuestion, agent_done: Sparkles, followed: BellRing } as const;
 
 export function NotificationsPage() {
   const q = useInbox();
@@ -36,7 +36,7 @@ export function NotificationsPage() {
         {!items ? (
           <Empty>Loading…</Empty>
         ) : items.length === 0 ? (
-          <Empty>Nothing yet. When someone @mentions you, gives you a task, one of your agents needs approval, or the agent finishes something you asked for, it shows up here.</Empty>
+          <Empty>Nothing yet. When someone @mentions you, gives you a task, one of your agents needs approval, the agent finishes something you asked for, or something you follow changes, it shows up here.</Empty>
         ) : (
           <ul aria-label="Notifications">
             {items.map((n) => {
@@ -60,6 +60,8 @@ export function NotificationsPage() {
                 <li key={n.id} className={cn("border-b border-border last:border-0", !n.read && "bg-accent/50")}>
                   {n.kind === "approval" ? (
                     <Link to="/settings/agents" onClick={() => readOne.mutate(n.id)} className={rowClass}>{body}</Link>
+                  ) : n.note_id ? (
+                    <Link to="/notes/$id" params={{ id: n.note_id }} onClick={() => readOne.mutate(n.id)} className={rowClass}>{body}</Link>
                   ) : (
                     <TaskLink id={n.task_id} className={rowClass}>{body}</TaskLink>
                   )}

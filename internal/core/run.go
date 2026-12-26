@@ -16,7 +16,7 @@ import (
 
 type RunAutomationOut struct {
 	Agent   *MemberRef `json:"agent"`
-	Via     string     `json:"via" jsonschema:"agent (Handoff runs the agent, which does it) or webhook (the agent's webhook is called)"`
+	Via     string     `json:"via" jsonschema:"agent (Handoff runs the agent, which does it), computer (its owner's computer does it) or webhook (the agent's webhook is called)"`
 	Message string     `json:"message"`
 }
 
@@ -65,6 +65,13 @@ func (s *Service) RunAutomation(ctx context.Context, p *Principal, in TaskIDIn) 
 				return err
 			}
 			out.Via, out.Message = "agent", agent.Name+" is on it"
+		} else if asked, err := c.askBridge(agent, bridgeAsk{task: r.ID, kind: "run_now", explicit: true}); err != nil {
+			return err
+		} else if asked != "" {
+			out.Via, out.Message = "computer", agent.Name+" is on it"
+			if asked == "refused" {
+				out.Message = agent.Name + " can't start this for you; its message on the task says why"
+			}
 		} else {
 			var since *time.Time
 			err := c.tx.QueryRow(c.ctx, `SELECT since FROM agent_webhooks WHERE agent_id = $1`, agent.ID).Scan(&since)

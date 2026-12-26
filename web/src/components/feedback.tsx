@@ -143,6 +143,8 @@ export function useNotificationToasts() {
     for (const n of items) {
       if (seen.current.has(n.id)) continue;
       seen.current.add(n.id);
+      // Changes to what you follow wait in the inbox: a toast for each would be too much.
+      if (n.kind === "followed") continue;
       // The agent's reply in a chat you have open needs no toast. Otherwise it gets one even if opening
       // the task already marked it read: the reply sits in a chat that isn't showing.
       if (n.kind === "agent_done" ? chatInView(n.task_id) : n.read) continue;
@@ -152,6 +154,7 @@ export function useNotificationToasts() {
         // otherwise (say its project was archived) on the Agents page, which lists every pending request.
         const approvals = qc.getQueryData<{ approvals: { task?: { id: string } }[] }>(["approvals"])?.approvals;
         if (n.kind === "approval" && !approvals?.some((a) => a.task?.id === n.task_id)) navigate({ to: "/settings/agents" });
+        else if (n.note_id) navigate({ to: "/notes/$id", params: { id: n.note_id } });
         else navigate({ to: "/tasks/$id", params: { id: n.task_id } });
       };
       const title = n.kind === "agent_done" ? `${n.actor?.name ?? "The agent"} finished “${n.task_title}”` : `${n.actor?.name ?? "Someone"} ${kindText[n.kind]}`;

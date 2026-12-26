@@ -28,7 +28,9 @@ type MemberOut struct {
 	TakesOn     string       `json:"takes_on,omitempty" jsonschema:"what this agent takes on, in plain words: new tasks that fit are handed to it"`
 	Hosted      bool         `json:"hosted,omitempty" jsonschema:"Handoff runs this agent itself: the workspace's agent, or one with its own instructions"`
 	Webhook     *WebhookOut  `json:"webhook,omitempty" jsonschema:"shown to the agent's owner and admins"`
+	Computer    *BridgeOut   `json:"computer,omitempty" jsonschema:"for people: the agent is a tool on its owner's own computer"`
 	CreatedAt   string       `json:"created_at"`
+	Handed      *HandedOut   `json:"handed,omitempty" jsonschema:"what went to someone else when this person was removed"`
 }
 
 func (c *call) memberOut(m *Member) MemberOut {
@@ -65,9 +67,13 @@ func (s *Service) ListMembers(ctx context.Context, p *Principal, _ struct{}) (Me
 		if err != nil {
 			return err
 		}
+		bridges, err := c.bridgeOuts()
+		if err != nil {
+			return err
+		}
 		for _, m := range ms {
 			o := c.memberOut(m)
-			o.Hosted = hosted[m.ID]
+			o.Hosted, o.Computer = hosted[m.ID], bridges[m.ID]
 			if m.IsAgent() && !p.Member.IsAgent() && (m.OwnerID == p.Member.ID || p.IsAdmin()) {
 				if o.Webhook, err = c.webhookOut(m.ID); err != nil {
 					return err
@@ -260,6 +266,16 @@ func (c *call) manageable(id string) (*Member, error) {
 	return m, nil
 }
 
+// owned is manageable for its owner alone: an agent sees what its owner does, their private projects
+// included, so not even an admin may add another way in as it.
+func (c *call) owned(id string) (*Member, error) {
+	m, err := c.manageable(id)
+	if err == nil && m.OwnerID != c.p.Member.ID {
+		return nil, errf(ErrForbidden, "only %s can do that: %s sees what they see", c.ref(m.OwnerID).Name, m.Name)
+	}
+	return m, err
+}
+
 func (s *Service) UpdateAgent(ctx context.Context, p *Principal, in UpdateAgentIn) (MemberOut, error) {
 	var out MemberOut
 	err := s.run(ctx, p, func(c *call) error {
@@ -322,6 +338,9 @@ func (c *call) revokeAgent(id string) error {
 		if _, err := c.tx.Exec(c.ctx, q, id); err != nil {
 			return err
 		}
+	}
+	if err := c.dropRuns(id); err != nil {
+		return err
 	}
 	return c.event("", "agent_revoked", map[string]any{"agent_id": id})
 }
@@ -491,6 +510,7 @@ type UpdateMemberIn struct {
 	ID     string `json:"id"`
 	Role   string `json:"role,omitempty"`
 	Remove bool   `json:"remove,omitempty"`
+	HandTo string `json:"hand_to,omitempty" jsonschema:"with remove: the id of the person who gets their agents and automations; without it, both stop"`
 }
 
 func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMemberIn) (MemberOut, error) {
@@ -529,6 +549,7 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 				m.Role = "admin"
 			}
 		}
+		var handed *HandedOut
 		lastAdmin := m.Role == "admin" && admins <= 1
 		if in.Role != "" {
 			if in.Role != "member" && in.Role != "admin" {
@@ -545,11 +566,23 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 			if lastAdmin {
 				return errf(ErrInvalid, "the workspace needs at least one admin")
 			}
+			if in.HandTo != "" {
+				var err error
+				if handed, err = c.handOver(m, in.HandTo); err != nil {
+					return err
+				}
+			}
 			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET status = 'revoked' WHERE id = $1`, m.ID); err != nil {
 				return err
 			}
-			if _, err := c.tx.Exec(c.ctx, `DELETE FROM sessions WHERE member_id = $1`, m.ID); err != nil {
-				return err
+			for _, q := range []string{
+				`DELETE FROM sessions WHERE member_id = $1`,
+				// Nobody is left to read them for; back again, the person sees them paused.
+				`UPDATE sources SET state = 'paused' WHERE member_id = $1 AND state = 'on'`,
+			} {
+				if _, err := c.tx.Exec(c.ctx, q, m.ID); err != nil {
+					return err
+				}
 			}
 			for _, a := range c.members {
 				if a.OwnerID == m.ID && a.Status != "revoked" {
@@ -567,15 +600,15 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 			return err
 		}
 		out = c.memberOut(m)
+		out.Handed = handed
 		return nil
 	})
 	return out, err
 }
 
 type UpdateOrgIn struct {
-	Name               string  `json:"name,omitempty"`
-	CustomDomain       *string `json:"custom_domain,omitempty"`
-	AllowedEmailDomain *string `json:"allowed_email_domain,omitempty" jsonschema:"anyone with this email domain may join"`
+	Name         string  `json:"name,omitempty"`
+	CustomDomain *string `json:"custom_domain,omitempty"`
 }
 
 func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (Org, error) {
@@ -605,16 +638,6 @@ func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (
 				return err
 			}
 		}
-		if in.AllowedEmailDomain != nil {
-			d := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(*in.AllowedEmailDomain)), "@")
-			var v *string
-			if d != "" {
-				v = &d
-			}
-			if _, err := c.tx.Exec(c.ctx, `UPDATE orgs SET allowed_email_domain = $2 WHERE id = $1`, p.Org.ID, v); err != nil {
-				return err
-			}
-		}
 		if err := c.event("", "org_changed", nil); err != nil {
 			return err
 		}
@@ -628,11 +651,11 @@ func (s *Service) UpdateOrg(ctx context.Context, p *Principal, in UpdateOrgIn) (
 	return out, err
 }
 
-const orgCols = `id, slug, name, id_prefix, coalesce(custom_domain, ''), coalesce(allowed_email_domain, '')`
+const orgCols = `id, slug, name, id_prefix, coalesce(custom_domain, '')`
 
 func scanOrg(row pgx.Row) (*Org, error) {
 	o := &Org{}
-	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.IDPrefix, &o.CustomDomain, &o.AllowedEmailDomain)
+	return o, row.Scan(&o.ID, &o.Slug, &o.Name, &o.IDPrefix, &o.CustomDomain)
 }
 
 // ---- API keys ----
@@ -649,7 +672,7 @@ type APIKeyOut struct {
 func (s *Service) CreateAPIKey(ctx context.Context, p *Principal, agentID, key string) (APIKeyOut, error) {
 	var out APIKeyOut
 	err := s.run(ctx, p, func(c *call) error {
-		m, err := c.manageable(agentID)
+		m, err := c.owned(agentID)
 		if err != nil {
 			return err
 		}
@@ -705,6 +728,9 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p *Principal, agentID, keyID
 		}
 		if tag.RowsAffected() == 0 {
 			return errf(ErrNotFound, "no such key")
+		}
+		if err := c.dropRuns(agentID); err != nil {
+			return err
 		}
 		return c.event("", "api_key_revoked", map[string]any{"agent_id": agentID, "key_id": keyID})
 	})

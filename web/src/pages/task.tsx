@@ -8,7 +8,11 @@ import { TaskText, Todos } from "../components/todos";
 import { TaskProperties } from "../components/property-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RelatedTasks } from "../components/related";
+import { TakeOver } from "../components/leaving";
+import { PassageText, setPassageDraft } from "../components/passage";
+import { FollowButton } from "../components/follow";
 import { Presence } from "../components/presence";
+import { RunBar } from "../components/run-bar";
 import { ShareDialog, SharedWith } from "../components/share";
 import { useWatch } from "../hooks/use-watch";
 import { ago, api, cn, type Event, type Member, type MemberRef, type Project, type Task, statusLabel } from "../lib";
@@ -262,6 +266,7 @@ function TaskView({ id }: { id: string }) {
           {t.deleted_at && <span className="font-medium text-red-600">In trash</span>}
         </span>
         <Presence here={here} viewed={q.data.viewed} />
+        <FollowButton kind="task" id={id} project={t.project_id} />
         <button onClick={() => copyTaskLink(id)} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label="Copy link" title="Copy link">
           <Link2 className="size-4" />
         </button>
@@ -332,7 +337,8 @@ function TaskView({ id }: { id: string }) {
 
       <TaskProperties task={t} properties={projects.data?.projects.find((p) => p.id === t.project_id)?.properties} disabled={locked} onChange={(props) => update.mutate({ props })} />
 
-      {t.claimed_by && !closed && (
+      {q.data.run && <RunBar task={id} run={q.data.run} />}
+      {t.claimed_by && !closed && !q.data.run && (
         <div className={cn("mb-5 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm", t.claimed_by.kind === "agent" ? "bg-violet-50 text-violet-900" : "bg-amber-50 text-amber-900")}>
           <span className="relative flex size-2"><span className={cn("absolute inline-flex size-full animate-ping rounded-full opacity-60", t.claimed_by.kind === "agent" ? "bg-violet-400" : "bg-amber-400")} /><span className={cn("relative inline-flex size-2 rounded-full", t.claimed_by.kind === "agent" ? "bg-violet-500" : "bg-amber-500")} /></span>
           <span className="min-w-0 flex-1"><b className="font-medium">{t.claimed_by.name}</b> is working on this{t.claim_expires_at && <span className="opacity-60"> · until {new Date(t.claim_expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}</span>
@@ -349,13 +355,14 @@ function TaskView({ id }: { id: string }) {
           <span className="min-w-0 flex-1">{t.waiting_on.id === meId ? "Your input is needed to go on" : `Waiting on ${t.waiting_on.name}`}: answer in the chat</span>
         </button>
       )}
+      <TakeOver t={t} />
       <PendingApprovals id={t.id} />
       <ErrorText error={err} />
 
       {/* A task is one page: its text, then its todos straight after, in the same type. -mx-2/px-2
           line the frame up with the rows' padding. */}
       <div className={cn("-mx-2 mb-2 rounded-lg px-2", agentOnIt(t, here) && "agent-border")}>
-        <div className="mb-1"><TaskText key={t.id} id={t.id} body={t.body ?? ""} disabled={locked} onSave={(body) => update.mutateAsync({ id: t.id, body, body_mode: "replace", confirm: true })} /></div>
+        <div className="mb-1"><PassageText on={t.id} onPick={locked ? undefined : (p) => { setPassageDraft(t.id, p); assistant.openTaskChat(); }}><TaskText key={t.id} id={t.id} body={t.body ?? ""} disabled={locked} onSave={(body) => update.mutateAsync({ id: t.id, body, body_mode: "replace", confirm: true })} /></PassageText></div>
         <Todos key={`todos-${t.id}`} task={t.id} todos={t.todos ?? []} disabled={locked} />
       </div>
       {!locked && <Attachments key={`files-${t.id}`} parent={{ task: t.id }} />}

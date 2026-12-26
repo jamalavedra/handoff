@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joalavedra/handoff/internal/beads"
+	"github.com/joalavedra/handoff/internal/bridge"
 	"github.com/joalavedra/handoff/internal/config"
 	"github.com/joalavedra/handoff/internal/core"
 	"github.com/joalavedra/handoff/internal/db"
@@ -31,6 +32,7 @@ const usage = `handoff — one task list for a company's people and agents
   handoff create-org -slug acme -email a@acme.com [-name Acme]
   handoff bd import -org acme -as a@acme.com [-project Inbox] < .beads/issues.jsonl
   handoff bd export -org acme -as a@acme.com [-project Inbox] > issues.jsonl
+  handoff bridge                                 let Claude Code and Codex on your computer work on tasks
 
 Configuration is read from the environment; see README.md.
 `
@@ -50,6 +52,8 @@ func main() {
 		err = createOrg(args)
 	case "bd":
 		err = bd(args)
+	case "bridge":
+		err = bridge.Main(args)
 	case "version":
 		fmt.Println(version)
 	default:
@@ -89,10 +93,16 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	mailer := &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}
+	svc.SendMail = mailer.Send
 	go svc.RunTriage(ctx)
 	go svc.RunWebhooks(ctx)
-	srv := server.New(cfg, svc, &mail.Mailer{URL: cfg.SMTPURL, From: cfg.MailFrom}, static, version)
+	go svc.RunBridges(ctx)
+	go svc.RunPush(ctx)
+	go svc.RunDigests(ctx)
+	srv := server.New(cfg, svc, mailer, static, version)
 	hs := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs.RegisterOnShutdown(srv.Stop)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -137,7 +147,7 @@ func bd(args []string) error {
 	fl := flag.NewFlagSet("bd "+args[0], flag.ExitOnError)
 	slug := fl.String("org", "", "workspace slug")
 	as := fl.String("as", "", "email of the person the changes are recorded under")
-	project := fl.String("project", "", "project name or id (import default: Inbox; export default: all)")
+	project := fl.String("project", "", "project name or id (import default: Inbox; export default: all but those only you see)")
 	_ = fl.Parse(args[1:])
 	ctx := context.Background()
 	_, svc, err := open(ctx)
@@ -158,8 +168,11 @@ func bd(args []string) error {
 		return err
 	}
 	if args[0] == "export" {
-		n, err := beads.Export(ctx, svc, p, *project, os.Stdout)
+		n, left, err := beads.Export(ctx, svc, p, *project, os.Stdout)
 		fmt.Fprintf(os.Stderr, "exported %d tasks\n", n)
+		if left > 0 {
+			fmt.Fprintf(os.Stderr, "left out %d in projects only %s sees; -project exports one of those\n", left, *as)
+		}
 		return err
 	}
 	res, err := beads.Import(ctx, svc, p, *project, os.Stdin)

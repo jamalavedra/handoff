@@ -124,7 +124,7 @@ func (c *call) renotify(r *commentRow, body string) error {
 		WHERE comment_id = $1::uuid`, r.id, excerpt(firstLine(body)), excerpt(body)); err != nil {
 		return err
 	}
-	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text FROM notifications WHERE comment_id = $1::uuid`, r.id)
+	rows, err := c.tx.Query(c.ctx, `SELECT member_id::text FROM notifications WHERE comment_id = $1::uuid AND kind <> 'followed'`, r.id)
 	if err != nil {
 		return err
 	}
@@ -136,6 +136,10 @@ func (c *call) renotify(r *commentRow, body string) error {
 	if err != nil {
 		return err
 	}
+	bridged, err := c.bridged()
+	if err != nil {
+		return err
+	}
 	before := c.mentioned(r.body)
 	for _, m := range c.mentioned(body) {
 		if slices.Contains(before, m) || slices.Contains(told, m.ID) {
@@ -143,6 +147,11 @@ func (c *call) renotify(r *commentRow, body string) error {
 		}
 		if err := c.notifyComment(m, "mention", r.taskID, r.id, body); err != nil {
 			return err
+		}
+		if bridged[m.ID] {
+			if _, err := c.askBridge(m, bridgeAsk{task: r.taskID, kind: "message", comment: &r.id, explicit: true}); err != nil {
+				return err
+			}
 		}
 		// An agent Handoff runs answers people who mention it, as it does for a new message.
 		if hosted[m.ID] && !c.p.Member.IsAgent() {

@@ -29,7 +29,7 @@ func (e *env) guest(t *testing.T, by *core.Principal, task, email string) *core.
 
 // Every Service method that takes a caller refuses a guest, except these. One added later has to be
 // closed (it uses run) or put on this list on purpose.
-var openToGuests = []string{"GetFile", "GetTask", "Comment", "React", "WatchTask", "SharedTasks", "SharedTaskIDs"}
+var openToGuests = []string{"GetFile", "GetTask", "Comment", "React", "WatchTask", "SharedTasks", "SharedTaskIDs", "RegisterDevice", "UnregisterDevice"}
 
 func TestGuestIsRefusedByEveryMethod(t *testing.T) {
 	e := setup(t)
@@ -275,7 +275,7 @@ func TestWhoCanShare(t *testing.T) {
 	if m, err := e.s.Invite(e.ctx, joan, core.InviteIn{Email: "gil@out.test"}); err != nil || m.Role != "member" {
 		t.Errorf("promoted: %+v %v", m, err)
 	}
-	joan.Org.AllowedEmailDomain = "acme.test"
+	e.domain(t, joan, "acme.test", "open")
 	share(joan, open, "new@acme.test", core.ErrInvalid)
 }
 

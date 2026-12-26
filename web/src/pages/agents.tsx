@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Bot, Check, KeyRound, Plus, Send, RotateCw, Sparkles, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
+import { Bot, Check, KeyRound, Laptop, Plus, Send, RotateCw, Sparkles, Terminal, Trash2, Unplug, Webhook as WebhookIcon, X } from "lucide-react";
 import { ago, api, cn, type Member, type Permissions, type Persona, type Project, type Task, type Webhook } from "../lib";
+import { modeText, setupCommands, type Computer } from "../computer";
 import { toast } from "sonner";
 import { Avatar, Badge, Card, Empty, ErrorText } from "../components/app";
 import { ConfirmButton, CopyField, IconTile, SettingsSection, StatusDot, Toggle } from "../components/settings";
@@ -80,12 +81,16 @@ export function AgentsPage() {
             </form>
             <ErrorText error={create.error} />
           </Step>
+          <Step n={4} icon={Laptop} title="Claude Code and Codex on your own computer" hint="Hand them tasks from here, or @mention them in a task's chat, and they work in the folder you choose. Run this in a terminal on that computer (macOS or Linux, with Go); your browser opens to approve it.">
+            <CopyField block text={setupCommands(me.data?.base_url ?? "")} label="Copy setup commands" />
+            <p className="mt-2 text-[13px] text-muted-foreground">Only you can start them, unless you allow someone with <code className="rounded bg-muted px-1 text-xs">handoff bridge allow</code>. They edit files in that folder and nothing beyond it; full access is a choice you make on that computer. <code className="rounded bg-muted px-1 text-xs">handoff bridge status</code> says what's wrong when something is.</p>
+          </Step>
         </Card>
       </SettingsSection>
 
       <SettingsSection title="Agents" description={agents.length ? `${agents.length} connected to this workspace.` : undefined}>
         <div className="flex flex-col gap-3">
-          {members.data && agents.length === 0 ? <Card><Empty>No agents yet. Connect one above.</Empty></Card> : agents.map((a) => <AgentCard key={a.id} a={a} mine={a.owner?.id === me.data?.member?.id || admin} admin={admin} persona={personas.data?.personas.find((p) => p.agent.id === a.id)} />)}
+          {members.data && agents.length === 0 ? <Card><Empty>No agents yet. Connect one above.</Empty></Card> : agents.map((a) => <AgentCard key={a.id} a={a} own={a.owner?.id === me.data?.member?.id} admin={admin} persona={personas.data?.personas.find((p) => p.agent.id === a.id)} />)}
         </div>
       </SettingsSection>
     </>
@@ -106,7 +111,9 @@ function Step({ n, icon: Icon, title, hint, children }: { n: number; icon?: type
   );
 }
 
-function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admin: boolean; persona?: Persona }) {
+// own: the viewer's agent. An admin manages the others too, but can't add a way in as them: an agent sees what its owner does.
+function AgentCard({ a, own, admin, persona }: { a: Member; own: boolean; admin: boolean; persona?: Persona }) {
+  const mine = own || admin;
   const invalidate = useInvalidate();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.tool<{ projects: Project[] }>("list_projects") });
   const keys = useQuery({ queryKey: ["keys", a.id], queryFn: () => api.get<{ keys: Key[] }>(`/api/agents/${a.id}/keys`), enabled: mine });
@@ -128,7 +135,7 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
         <div className="min-w-0 flex-1">
           <div className="font-medium">{a.name}</div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <StatusDot tone="on">Connected</StatusDot>
+            {a.computer ? <StatusDot tone={a.computer.online ? "on" : "off"}>{a.computer.online ? "Online" : "Offline"}</StatusDot> : <StatusDot tone="on">Connected</StatusDot>}
             <span>· owned by {a.owner?.name} · added {ago(a.created_at)}</span>
           </div>
         </div>
@@ -138,6 +145,7 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
             onConfirm={disconnect} />
         )}
       </div>
+      {a.computer && <ComputerSection c={a.computer} />}
       <TakesOn a={a} mine={mine} />
       <PersonaSection key={persona?.updated_at} a={a} persona={persona} admin={admin} />
       {mine ? (
@@ -174,15 +182,36 @@ function AgentCard({ a, mine, admin, persona }: { a: Member; mine: boolean; admi
               ))}
             </ul>
             {newKey && <div className="mb-2"><p className="mb-1 text-xs text-amber-700">Copy it now; it won't be shown again.</p><CopyField text={newKey} label="Copy API key" /></div>}
-            <Button size="sm" variant="outline" onClick={() => mkKey.mutate()} disabled={mkKey.isPending}><Plus />New key</Button>
+            {own ? <Button size="sm" variant="outline" onClick={() => mkKey.mutate()} disabled={mkKey.isPending}><Plus />New key</Button>
+              : <p className="text-xs text-muted-foreground">Only {a.owner?.name} can add a key: {a.name} sees what they see.</p>}
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap gap-1 border-t border-border p-4">{perms.actions.map((x) => <Badge key={x}>{x}</Badge>)}</div>
       )}
-      {mine && <WebhookSection a={a} />}
+      {mine && !a.computer && (own || a.webhook) && <WebhookSection a={a} own={own} />}
       <div className="px-4 pb-3 empty:hidden"><ErrorText error={save.error || mkKey.error} /></div>
     </Card>
+  );
+}
+
+// ComputerSection says where an agent on its owner's computer works and what it may do there. It only
+// shows: all of it is chosen on that computer.
+function ComputerSection({ c }: { c: Computer }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Computer", c.online || !c.last_seen_at ? c.computer || "Not started yet: run handoff bridge install on it" : `${c.computer} · last seen ${ago(c.last_seen_at)}`],
+    ["Mode", <span key="mode" className={cn(c.mode === "full" && "text-amber-700 dark:text-amber-500")}>{modeText(c.mode)}</span>],
+  ];
+  if (c.folder) rows.splice(1, 0, ["Folder", <span key="folder" className="font-mono text-xs break-all">{c.folder}</span>]);
+  if (c.limit_minutes) rows.push(["Time limit", `${c.limit_minutes} minutes a run`]);
+  if (c.folder) rows.push(["Works for", c.allowed?.length ? `its owner, ${c.allowed.join(", ")}` : "its owner only"]);
+  return (
+    <div className="border-t border-border p-4 text-sm">
+      <div className="mb-2 flex items-center gap-2"><Laptop className="size-4 text-muted-foreground" /><span className="font-medium">On its owner's computer</span></div>
+      <dl className="grid max-w-2xl grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+        {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+    </div>
   );
 }
 
@@ -262,7 +291,7 @@ function Label({ children, className }: { children: React.ReactNode; className?:
 
 // WebhookSection: for agents that aren't always connected. Handoff POSTs their notifications
 // (assigned, mentioned, due, approvals) to a URL, signed with a secret shown once.
-function WebhookSection({ a }: { a: Member }) {
+function WebhookSection({ a, own }: { a: Member; own: boolean }) {
   const invalidate = useInvalidate();
   const [url, setUrl] = useState(a.webhook?.url ?? "");
   const [secret, setSecret] = useState<string | null>(null);
@@ -287,15 +316,15 @@ function WebhookSection({ a }: { a: Member }) {
         For agents that aren't always connected (a Slack bot, a cloud function): Handoff POSTs to this URL when a task is assigned to {a.name}, it's @mentioned, or one of its tasks comes due, so a repeating task assigned to it runs on a schedule. Verify <code className="rounded bg-muted px-1 text-xs">X-Handoff-Signature: t=…,v1=…</code> as HMAC-SHA256 of <code className="rounded bg-muted px-1 text-xs">t.body</code> with the secret.
       </p>
       {w?.last_error && <p className="mb-2 text-xs text-red-600">{w.last_error}</p>}
-      <form className="flex max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); set.mutate({ url }); }}>
+      {own ? <form className="flex max-w-2xl flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); set.mutate({ url }); }}>
         <Input type="url" placeholder="https://example.com/handoff-webhook" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={`Webhook URL for ${a.name}`} />
         <Button type="submit" variant="secondary" disabled={set.isPending || url === (w?.url ?? "")}>{set.isPending ? "Saving…" : "Save"}</Button>
-      </form>
+      </form> : <p className="max-w-2xl break-all text-[13px] text-muted-foreground">Sent to <span className="font-mono text-xs">{w?.url}</span>. Only {a.owner?.name} can change it.</p>}
       {secret && <div className="mt-3 max-w-2xl"><p className="mb-1 text-xs text-amber-700">Signing secret. Copy it now; it won't be shown again.</p><CopyField text={secret} label="Copy webhook secret" /></div>}
       {w && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}><Send />{test.isPending ? "Sending…" : "Send test"}</Button>
-          <Button size="sm" variant="outline" onClick={() => set.mutate({ url: w.url, rotate: true })} disabled={set.isPending}><RotateCw />Rotate secret</Button>
+          {own && <Button size="sm" variant="outline" onClick={() => set.mutate({ url: w.url, rotate: true })} disabled={set.isPending}><RotateCw />Rotate secret</Button>}
           <ConfirmButton icon={Trash2} label="Remove" title="Remove this webhook?" pendingLabel="Removing…" className="sm:ml-auto"
             description={<>Handoff stops calling <span className="break-all font-mono text-xs">{w.url}</span>. {a.name} stays connected.</>}
             onConfirm={remove} />

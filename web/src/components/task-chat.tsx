@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, AtSign, Check, ChevronDown, Globe, MessageSquare, Paperclip, Search, SmilePlus, Sparkles } from "lucide-react";
 import { sources } from "../checklist";
+import type { RunNow } from "../computer";
 import { Blocks } from "../blocks";
 import { toast } from "sonner";
 import type { Here, Viewed } from "../presence";
@@ -24,12 +25,15 @@ import { sendPending, usePendingFiles, type PendingFile } from "@/hooks/use-file
 import { pastedFiles, withFiles } from "../files";
 import { cleanQuote, replyArgs, snippet, type ReplyDraft } from "../reply";
 import { Edited, EditMessage, LongPress, MessageContext, MessageMenu } from "./message-menu";
+import { PassageChip, PassageQuote, setPassageDraft, usePassageDraft } from "./passage";
+import type { Passage } from "../passage";
+import { useAssistant } from "./assistant";
 import { QuotedReply, ReplyAction, ReplyChip, ReplyContext, ReplyTarget, SelectionReply } from "./reply";
 
 // A task's chat is its conversation with the team and its agents. It lives in the assistant panel
 // ("This task"), beside the task it's about; the task itself shows a preview that opens it.
 
-export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[] };
+export type Detail = { task: Task; comments: Comment[]; events: Event[]; here?: Here[]; viewed?: Viewed[]; run?: RunNow };
 
 export const names = (h: Here[]) => (h.length <= 2 ? h.map((x) => x.member.name).join(" and ") : `${h[0].member.name} and ${h.length - 1} others`);
 
@@ -38,6 +42,7 @@ export const taskQuery = (id: string) => ({ queryKey: ["task", id], queryFn: () 
 // TaskChat is the thread and its composer, filling the panel it's in.
 export function TaskChat({ id, focus, drawer, active = true }: { id: string; focus?: number; drawer?: boolean; active?: boolean }) {
   const qc = useQueryClient();
+  const assistant = useAssistant();
   const q = useQuery({ ...taskQuery(id), refetchInterval: 10000 });
   const me = useMe().data?.member ?? undefined;
   const meId = me?.id;
@@ -58,6 +63,8 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const scrollRef = useRef<HTMLDivElement>(null);
   // The message (or the part of one) the next message replies to.
   const [reply, setReply] = useState<ReplyDraft | null>(null);
+  // The part of the task's text it's about, picked there.
+  const about = usePassageDraft(id);
   const startReply = useCallback((c: Comment, quote?: string) => {
     setReply({ id: c.id, author: c.author?.name, quote: quote ? cleanQuote(quote) : undefined, excerpt: snippet(c.body) });
     ref.current?.focus();
@@ -89,9 +96,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   };
   const send = useMutation({
     // A quick answer stands alone: it drops the reply that was open (`drop`) instead of answering it.
-    mutationFn: async (v: { body: string; at?: number; reply?: ReplyDraft | null; drop?: ReplyDraft | null; files?: PendingFile[] }) =>
-      api.tool("comment", { id, body: withFiles(v.body, await sendPending({ task: id }, v.files ?? [])), ...replyArgs(v.reply ?? null) }),
-    onSuccess: (_, v) => { removeFiles(v.files ?? []); qc.invalidateQueries({ queryKey: ["attachments"] }); if (v.at === edits.current) setComment(""); const sent = v.reply ?? v.drop; if (sent) setReply((r) => (r === sent ? null : r)); lastTyping.current = 0; qc.invalidateQueries({ queryKey: ["task"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
+    mutationFn: async (v: { body: string; at?: number; reply?: ReplyDraft | null; drop?: ReplyDraft | null; files?: PendingFile[]; about?: Passage | null }) =>
+      api.tool("comment", { id, body: withFiles(v.body, await sendPending({ task: id }, v.files ?? [])), ...replyArgs(v.reply ?? null), passage: v.about?.text, before: v.about?.before }),
+    onSuccess: (_, v) => { removeFiles(v.files ?? []); if (v.about) setPassageDraft(id, null); qc.invalidateQueries({ queryKey: ["attachments"] }); if (v.at === edits.current) setComment(""); const sent = v.reply ?? v.drop; if (sent) setReply((r) => (r === sent ? null : r)); lastTyping.current = 0; qc.invalidateQueries({ queryKey: ["task"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
 
@@ -122,6 +129,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
   const locked = !t || !!t.deleted_at;
   const sendable = (!!comment.trim() || files.length > 0) && !send.isPending;
 
+  // On a phone the chat covers the text, so showing the passage closes it.
+  const passageOf = (c: Comment) => <PassageQuote on={id} p={c.passage} onShow={drawer ? () => assistant.setOpen(false) : undefined} />;
+
   return (
     <ReplyContext.Provider value={locked ? null : startReply}>
     <MessageContext.Provider value={locked || guest ? null : { task: { id, title: t.title }, me, open: menu, setOpen: setMenu, editing, setEditing: (m) => { setEditing(m); if (!m) ref.current?.focus(); } }}>
@@ -139,7 +149,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
             <ReplyTarget key={c.id} c={c}>
               <LongPress id={c.id}>
               <Bubble
-                c={c} mine={c.author?.id === meId} mentions={memberNames} locked={locked}
+                c={c} passage={passageOf(c)} mine={c.author?.id === meId} mentions={memberNames} locked={locked}
                 // The agent's question, while the task waits on me: its answers are a tap away.
                 answers={i === comments.length - 1 && t?.waiting_on?.id === meId && !send.isPending ? c.options : undefined}
                 onAnswer={(a) => send.mutate({ body: a, drop: reply })}
@@ -156,11 +166,12 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
       {!locked && (
         <form
           className={cn("relative mx-3 mt-1 flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-1.5 pl-3 shadow-sm focus-within:ring-2 focus-within:ring-input", drawer ? "mb-[calc(0.75rem+env(safe-area-inset-bottom))]" : "mb-3")}
-          onSubmit={(e) => { e.preventDefault(); dictation.cancel(); if (sendable) send.mutate({ body: comment, at: edits.current, reply, files }); }}
+          onSubmit={(e) => { e.preventDefault(); dictation.cancel(); if (sendable) send.mutate({ body: comment, at: edits.current, reply, files, about }); }}
           onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(Array.from(e.dataTransfer.files)); } }}
           onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
         >
           {reply && <ReplyChip draft={reply} onCancel={() => { setReply(null); ref.current?.focus(); }} />}
+          {about && <PassageChip p={about} onCancel={() => { setPassageDraft(id, null); ref.current?.focus(); }} />}
           <PendingFiles files={files} sending={send.isPending} onRemove={(f) => removeFiles([f])} />
           <MentionMenu items={suggestions} active={picked} onPick={insertMention} onHover={setPick} />
           <textarea
@@ -191,6 +202,7 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
                 if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(mq?.start ?? null); return; }
               }
               // Esc closes the @ menu first, then drops the reply.
+              if (e.key === "Escape" && about) { e.preventDefault(); e.stopPropagation(); setPassageDraft(id, null); return; }
               if (e.key === "Escape" && reply) { e.preventDefault(); e.stopPropagation(); setReply(null); return; }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
               // ↑ in an empty composer edits the last thing I said.
@@ -216,9 +228,9 @@ export function TaskChat({ id, focus, drawer, active = true }: { id: string; foc
 }
 
 // Bubble is one person's message; an agent's is an AgentMessage.
-function Bubble({ c, mine, mentions, locked, answers, onAnswer }: { c: Comment; mine: boolean; mentions: string[]; locked: boolean; answers?: string[]; onAnswer: (a: string) => void }) {
+function Bubble({ c, passage, mine, mentions, locked, answers, onAnswer }: { c: Comment; passage: React.ReactNode; mine: boolean; mentions: string[]; locked: boolean; answers?: string[]; onAnswer: (a: string) => void }) {
   const actions = useContext(MessageContext);
-  if (c.author?.kind === "agent") return <AgentMessage c={c} mentions={mentions} locked={locked} answers={answers} onAnswer={onAnswer} />;
+  if (c.author?.kind === "agent") return <AgentMessage c={c} passage={passage} mentions={mentions} locked={locked} answers={answers} onAnswer={onAnswer} />;
   return (
     <div className={cn("flex gap-2.5", mine && "flex-row-reverse")}>
       {!mine && <Avatar m={c.author} className="mt-0.5" />}
@@ -226,6 +238,7 @@ function Bubble({ c, mine, mentions, locked, answers, onAnswer }: { c: Comment; 
         <div className={cn("min-w-0 rounded-2xl px-3 py-2 text-[15px] sm:text-sm", mine ? "rounded-tr-md bg-accent" : "rounded-tl-md bg-card")}>
           {!mine && <div className="mb-0.5 text-xs text-muted-foreground"><Who m={c.author} by={c.on_behalf_of} /> · {ago(c.created_at)}<Edited c={c} /></div>}
           {!c.activity?.length && c.lookups?.length ? <LookedUp lookups={c.lookups} /> : null}
+          {passage}
           <QuotedReply r={c.reply_to} />
           {actions?.editing === c.id ? <EditMessage c={c} onDone={() => actions.setEditing(null)} /> : <Markdown text={c.body} mentions={mentions} openImages />}
           <Blocks blocks={c.blocks} />
@@ -240,7 +253,7 @@ function Bubble({ c, mine, mentions, locked, answers, onAnswer }: { c: Comment; 
 
 // AgentMessage is an agent's message laid out like a thread post, not a bubble: name, time and its
 // steps (folded to one line) on top, then the answer, its blocks and its sources.
-function AgentMessage({ c, mentions, locked, answers, onAnswer }: { c: Comment; mentions: string[]; locked: boolean; answers?: string[]; onAnswer: (a: string) => void }) {
+function AgentMessage({ c, passage, mentions, locked, answers, onAnswer }: { c: Comment; passage: React.ReactNode; mentions: string[]; locked: boolean; answers?: string[]; onAnswer: (a: string) => void }) {
   const [open, setOpen] = useState(false);
   const steps = c.activity ?? [];
   const s = steps.length ? summary(steps) : null;
@@ -266,6 +279,7 @@ function AgentMessage({ c, mentions, locked, answers, onAnswer }: { c: Comment; 
           : <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><Icon className="size-3.5" />{s.headline}{!s.failed && <Check className="size-3" />}</div>)}
         {!s && c.lookups?.length ? <LookedUp lookups={c.lookups} /> : null}
         <div>
+          {passage}
           <QuotedReply r={c.reply_to} />
           <Markdown text={c.body} mentions={mentions} openImages />
         </div>

@@ -42,11 +42,12 @@ export function useDeleteView(leave: () => unknown) {
 
 // ViewBar is a project's saved views as pills, and what to do with changes nobody else sees yet. It
 // stays out of the way until there's a view or a change.
-export function ViewBar({ project, views, active, view }: { project: string; views: SavedView[]; active?: SavedView; view: ListView }) {
+// all is what the address says for "All" where a view opens by default.
+export function ViewBar({ project, views, active, view, all }: { project: string; views: SavedView[]; active?: SavedView; view: ListView; all?: string }) {
   const navigate = useNavigate();
   const save = useSaveView(view);
   const [naming, setNaming] = useState<{ id?: string; shared: boolean } | null>(null);
-  const open = (id?: string) => navigate({ to: ".", search: (s) => ({ ...s, view: id, filter: undefined }) });
+  const open = (id: string | undefined = all) => navigate({ to: ".", search: (s) => ({ ...s, view: id, filter: undefined }) });
   const remove = useDeleteView(() => open());
   if (!views.length && !view.changed) return null;
   const pill = (on: boolean) => cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40", on ? "border-foreground/25 bg-card text-foreground" : "border-border text-foreground/60 hover:text-foreground");

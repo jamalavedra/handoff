@@ -17,16 +17,25 @@ import (
 // App actions: when the agent calls one of an app's actions (send an email, post on X, create an
 // event), nothing runs. The call is saved with its exact arguments and shown under the agent's message
 // as a card with everything that would go out; it runs only when the person whose account it is taps
-// Send, and runs exactly what the card showed. The model never runs one, and nobody else can approve.
+// Send, and runs exactly what the card showed, with the words as they left them. The model never runs one,
+// and nobody else can approve or edit.
 // Others who see the task see that an action waits, never what's in it: an email or a DM is private.
 
 // maxActionsPerTurn bounds how many actions one message can prepare.
 const maxActionsPerTurn = 3
 
 type ActionField struct {
+	Key   string `json:"key"`
 	Label string `json:"label"`
 	Value string `json:"value"`
+	// Words marks the text the person may rewrite before approving; the rest (who, where) stays as prepared.
+	Words bool `json:"words,omitempty"`
 }
+
+// wordArgs are the arguments that hold an action's words, in every action of the catalog.
+var wordArgs = []string{"subject", "body", "message_body", "markdown_text", "text", "title", "markdown", "summary", "description", "location"}
+
+const maxWords = 50000
 
 // ActionOut is an action as its card shows it.
 type ActionOut struct {
@@ -51,6 +60,8 @@ type ActionIDIn struct {
 type DecideActionIn struct {
 	ID      string `json:"id" jsonschema:"the action's id"`
 	Approve bool   `json:"approve" jsonschema:"true runs it now; false cancels it"`
+	// Edits come with the approval, so what runs is what that person had in front of them.
+	Edits map[string]string `json:"edits,omitempty" jsonschema:"with approve: new text for the action's words, by field key"`
 }
 
 // actionTitles name the catalog's actions on their cards, and their approve buttons.
@@ -90,9 +101,31 @@ func actionFields(args map[string]any) []ActionField {
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		out = append(out, ActionField{Label: strings.ReplaceAll(k, "_", " "), Value: clip(v, 4000)})
+		out = append(out, ActionField{Key: k, Label: strings.ReplaceAll(k, "_", " "), Value: v, Words: isWords(k, args[k])})
 	}
 	return out
+}
+
+func isWords(key string, v any) bool {
+	_, text := v.(string)
+	return text && slices.Contains(wordArgs, key)
+}
+
+// edit rewrites the action's words. Only text the card showed can change, and it can't be emptied.
+func (r *actionRow) edit(edits map[string]string) error {
+	for k, v := range edits {
+		if old, ok := r.args[k]; !ok || !isWords(k, old) {
+			return errf(ErrInvalid, "%q can't be edited", k)
+		}
+		if strings.TrimSpace(v) == "" {
+			return errf(ErrInvalid, "%s can't be empty", strings.ReplaceAll(k, "_", " "))
+		}
+		if len(v) > maxWords {
+			return errf(ErrTooLarge, "%s is too long", strings.ReplaceAll(k, "_", " "))
+		}
+		r.args[k] = v
+	}
+	return nil
 }
 
 func actionOut(id, tool string, args map[string]any, status, result string, mine bool) ActionOut {
@@ -240,7 +273,12 @@ func (s *Service) DecideAppAction(ctx context.Context, p *Principal, in DecideAc
 		if r.status != "pending" {
 			return errf(ErrConflict, "this action is already %s", r.status)
 		}
-		_, err = tx.Exec(ctx, `UPDATE app_actions SET status = $2, decided_at = now() WHERE id::text = $1`, in.ID, next)
+		if in.Approve {
+			if err := r.edit(in.Edits); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE app_actions SET status = $2, args = $3, decided_at = now() WHERE id::text = $1`, in.ID, next, r.args)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

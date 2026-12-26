@@ -100,7 +100,7 @@ func Import(ctx context.Context, s *core.Service, p *core.Principal, project str
 			if is.IssueType != "" && is.IssueType != "task" {
 				labels = append(labels, is.IssueType)
 			}
-			nt := core.NewTask{Title: is.Title, Body: is.Description, Project: project, Priority: &prio, Labels: labels, ExternalID: ExtPrefix + is.ID}
+			nt := core.NewTask{Title: is.Title, Body: is.Description, Project: project, Priority: &prio, Labels: labels, ExternalID: ExtPrefix + is.ID, Imported: true}
 			if a := strings.ToLower(is.Assignee); a != "" && known[a] {
 				nt.Assignee = is.Assignee
 			} else if is.Assignee != "" {
@@ -127,7 +127,7 @@ func Import(ctx context.Context, s *core.Service, p *core.Principal, project str
 				if c.Author != "" {
 					body = "**" + c.Author + "** (from beads): " + body
 				}
-				if _, err := s.Comment(ctx, p, core.CommentIn{ID: t.ID, Body: body}); err != nil {
+				if _, err := s.Comment(ctx, p, core.CommentIn{ID: t.ID, Body: body, Imported: true}); err != nil {
 					return res, err
 				}
 			}
@@ -190,15 +190,32 @@ func mapStatusIn(s string) string {
 	return "open" // blocked too: waiting is a dependency here, not a status
 }
 
-// Export writes every task the principal can see (including done) as bd JSONL.
-func Export(ctx context.Context, s *core.Service, p *core.Principal, project string, w io.Writer) (int, error) {
+// Export writes every task the principal can see (including done) as bd JSONL. The file is often shared,
+// so tasks in projects only they see are left out, and counted, unless project names one.
+func Export(ctx context.Context, s *core.Service, p *core.Principal, project string, w io.Writer) (n, left int, err error) {
+	personal := map[string]bool{}
+	if project == "" {
+		out, err := s.ListProjects(ctx, p, struct{}{})
+		if err != nil {
+			return 0, 0, err
+		}
+		for _, pr := range out.Projects {
+			personal[pr.ID] = pr.Personal
+		}
+	}
 	var all []core.TaskOut
 	for offset := 0; ; offset += 500 {
 		res, err := s.SearchTasks(ctx, p, core.SearchTasksIn{Project: project, IncludeDone: true, IncludeBody: true, Limit: 500, Offset: offset})
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		all = append(all, res.Tasks...)
+		for _, t := range res.Tasks {
+			if personal[t.ProjectID] {
+				left++
+			} else {
+				all = append(all, t)
+			}
+		}
 		if len(res.Tasks) < 500 {
 			break
 		}
@@ -214,7 +231,7 @@ func Export(ctx context.Context, s *core.Service, p *core.Principal, project str
 		is := toIssue(t)
 		d, err := s.GetTask(ctx, &quiet, core.TaskIDIn{ID: t.ID})
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		for _, c := range d.Comments {
 			cm := Comment{Text: c.Body}
@@ -233,10 +250,10 @@ func Export(ctx context.Context, s *core.Service, p *core.Principal, project str
 			is.Dependencies = append(is.Dependencies, Dependency{IssueID: is.ID, DependsOnID: b, Type: "blocks"})
 		}
 		if err := enc.Encode(is); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 	}
-	return len(all), nil
+	return len(all), left, nil
 }
 
 func bdID(t core.TaskOut) string {
