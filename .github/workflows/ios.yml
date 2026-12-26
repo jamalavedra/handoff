@@ -23,6 +23,7 @@ jobs:
           # Everything but the tours of every screen, so a new test always runs.
           - { phone: "^iPhone [0-9]+$", name: tests, only: "-skip-testing:HandoffUITests/AppUITests/testEveryScreenInLight -skip-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
           - { phone: "^iPhone [0-9]+$", name: medium, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight -only-testing:HandoffUITests/AppUITests/testEveryScreenInDark" }
+          - { phone: "^iPhone [0-9]+$", name: hunt, only: "-only-testing:HandoffUITests/AppUITests/testCompletingAndUndoing -test-iterations 20 -run-tests-until-failure" }
           # The App Store also wants the largest phone's screenshots.
           - { phone: "^iPhone [0-9]+ Pro Max$", name: large, only: "-only-testing:HandoffUITests/AppUITests/testEveryScreenInLight" }
     timeout-minutes: 45
