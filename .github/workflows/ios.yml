@@ -49,13 +49,15 @@ jobs:
           xcodebuild build-for-testing -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build > build.log 2>&1 || { grep -E '(error|warning):' build.log | sort -u | head -50; tail -30 build.log; exit 1; }
           # AppIntents prints this one for targets that have no intents.
           if grep -E 'warning:' build.log | grep -v 'Metadata extraction skipped' | sort -u | tee /dev/stderr | grep -q .; then echo "::error::the build has warnings"; exit 1; fi
+      # The hosted simulators freeze for up to a minute at a time, and drop the tap or the keyboard they were
+      # in the middle of. So a failed test gets one more go; its first failure stays in the log.
       - name: Test
         env:
           ONLY: ${{ matrix.only }}
         run: |
           set -o pipefail
           read -ra only <<< "$ONLY"
-          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult "${only[@]}" 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
+          xcodebuild test-without-building -project Handoff.xcodeproj -scheme Handoff -destination "id=$SIM" -derivedDataPath build -resultBundlePath result.xcresult -retry-tests-on-failure -test-iterations 2 "${only[@]}" 2>&1 | tee test.log | grep -E "error:|Test (Case|run|Suite).*(passed|failed)|recorded an issue|TEST"
       - name: Collect screenshots
         if: ${{ !cancelled() }}
         run: |
