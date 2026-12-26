@@ -100,11 +100,15 @@ struct Screen<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
+            // PROBE: temporary
+            let stack = probe == "eager" ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : nil
+            if let stack { stack { OfflineBar(); content }.padding(.horizontal, 12).padding(.bottom, 150) } else {
             LazyVStack(alignment: .leading, spacing: 6) {
                 OfflineBar()
                 content
             }
             .padding(.horizontal, 12).padding(.bottom, 150) // clear of the floating bars
+            }
         }
         .background(Color.hBg)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)

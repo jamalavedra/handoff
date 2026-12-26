@@ -316,4 +316,28 @@ final class AppUITests: XCTestCase {
         see(text("Tomorrow"))
         shot("\(look) quick add")
     }
+
+    // PROBE: temporary. Counts taps the app dims for but doesn't act on.
+    private func drops(_ probe: String) {
+        app.launchArguments += ["-probe", probe]
+        signIn()
+        var lost: [String: Int] = [:], n = 0
+        for i in 0..<40 {
+            n += 1
+            app.buttons["Projects"].tap()
+            if !text("Pinned").waitForExistence(timeout: 6) { lost["tab", default: 0] += 1; app.buttons["Projects"].tap() }
+            RunLoop.current.run(until: .now + Double(i % 5) * 0.4) // at different moments of the screen's loading
+            button("Launch, ").tap()
+            let there = app.buttons["Pipeline"].firstMatch
+            if !there.waitForExistence(timeout: 6) { lost["row", default: 0] += 1; continue }
+            app.buttons["Notes"].firstMatch.tap()
+            if !button("Launch brief").waitForExistence(timeout: 6) { lost["pill", default: 0] += 1 }
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        note("drops \(probe)", "\(probe): \(n) rounds, lost \(lost)")
+        print("DROPS \(probe): \(n) rounds, lost \(lost)")
+    }
+    func testDropsAsIs() { drops("asis") }
+    func testDropsEager() { drops("eager") }
+    func testDropsNoRefresh() { drops("norefresh") }
 }
