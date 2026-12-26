@@ -54,6 +54,8 @@ END $$;
 
 -- company: this session came from the company's provider. Requiring company sign-in ends the others.
 ALTER TABLE sessions ADD COLUMN company boolean NOT NULL DEFAULT false;
+-- A pairing code makes a session like the one it was made in.
+ALTER TABLE app_codes ADD COLUMN company boolean NOT NULL DEFAULT false;
 
 -- The one domain a workspace could set before keeps working, without the record. One workspace at a
 -- time with app.org_id set, so row-level security lets it through whatever role runs it (see 019).

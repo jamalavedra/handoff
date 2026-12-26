@@ -42,6 +42,9 @@ func (c *call) handOver(from *Member, id string) (*HandedOut, error) {
 				return nil, err
 			}
 		}
+		if err := c.dropRuns(a.ID); err != nil {
+			return nil, err
+		}
 		a.OwnerID = to.ID // so they aren't revoked with the rest
 		out.Agents++
 		if err := c.event("", "agent_handed_over", map[string]any{"agent_id": a.ID, "name": a.Name, "to": to.Name}); err != nil {

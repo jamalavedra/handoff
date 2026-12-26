@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joalavedra/handoff/internal/auth"
 	"github.com/joalavedra/handoff/internal/config"
 	"github.com/joalavedra/handoff/internal/core"
 )
@@ -135,9 +136,21 @@ func pushEnv(t *testing.T) (*env, *pushServices) {
 
 func (e *env) device(t *testing.T, p *core.Principal, platform, token, environment string) {
 	t.Helper()
+	e.signedIn(t, p)
 	if out, err := e.s.RegisterDevice(e.ctx, p, core.RegisterDeviceIn{Platform: platform, Token: token, Environment: environment}); err != nil || !out.Registered {
 		t.Fatal(out, err)
 	}
+}
+
+// signedIn gives p a session, as an email link does, and returns its token.
+func (e *env) signedIn(t *testing.T, p *core.Principal) string {
+	t.Helper()
+	tok, err := (&auth.Store{DB: e.s.DB}).CreateSession(e.ctx, p.Org.ID, p.Member.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Session = auth.Hash(tok)
+	return tok
 }
 
 func (e *env) devices(t *testing.T, p *core.Principal) int {

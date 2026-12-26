@@ -266,6 +266,16 @@ func (c *call) manageable(id string) (*Member, error) {
 	return m, nil
 }
 
+// owned is manageable for its owner alone: an agent sees what its owner does, their private projects
+// included, so not even an admin may add another way in as it.
+func (c *call) owned(id string) (*Member, error) {
+	m, err := c.manageable(id)
+	if err == nil && m.OwnerID != c.p.Member.ID {
+		return nil, errf(ErrForbidden, "only %s can do that: %s sees what they see", c.ref(m.OwnerID).Name, m.Name)
+	}
+	return m, err
+}
+
 func (s *Service) UpdateAgent(ctx context.Context, p *Principal, in UpdateAgentIn) (MemberOut, error) {
 	var out MemberOut
 	err := s.run(ctx, p, func(c *call) error {
@@ -328,6 +338,9 @@ func (c *call) revokeAgent(id string) error {
 		if _, err := c.tx.Exec(c.ctx, q, id); err != nil {
 			return err
 		}
+	}
+	if err := c.dropRuns(id); err != nil {
+		return err
 	}
 	return c.event("", "agent_revoked", map[string]any{"agent_id": id})
 }
@@ -562,8 +575,12 @@ func (s *Service) UpdateMember(ctx context.Context, p *Principal, in UpdateMembe
 			if _, err := c.tx.Exec(c.ctx, `UPDATE members SET status = 'revoked' WHERE id = $1`, m.ID); err != nil {
 				return err
 			}
-			for _, t := range []string{"sessions", "devices"} {
-				if _, err := c.tx.Exec(c.ctx, `DELETE FROM `+t+` WHERE member_id = $1`, m.ID); err != nil {
+			for _, q := range []string{
+				`DELETE FROM sessions WHERE member_id = $1`,
+				// Nobody is left to read them for; back again, the person sees them paused.
+				`UPDATE sources SET state = 'paused' WHERE member_id = $1 AND state = 'on'`,
+			} {
+				if _, err := c.tx.Exec(c.ctx, q, m.ID); err != nil {
 					return err
 				}
 			}
@@ -655,7 +672,7 @@ type APIKeyOut struct {
 func (s *Service) CreateAPIKey(ctx context.Context, p *Principal, agentID, key string) (APIKeyOut, error) {
 	var out APIKeyOut
 	err := s.run(ctx, p, func(c *call) error {
-		m, err := c.manageable(agentID)
+		m, err := c.owned(agentID)
 		if err != nil {
 			return err
 		}
@@ -711,6 +728,9 @@ func (s *Service) RevokeAPIKey(ctx context.Context, p *Principal, agentID, keyID
 		}
 		if tag.RowsAffected() == 0 {
 			return errf(ErrNotFound, "no such key")
+		}
+		if err := c.dropRuns(agentID); err != nil {
+			return err
 		}
 		return c.event("", "api_key_revoked", map[string]any{"agent_id": agentID, "key_id": keyID})
 	})

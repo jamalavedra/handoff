@@ -684,6 +684,8 @@ type NewTask struct {
 	Parent     string   `json:"parent,omitempty" jsonschema:"parent task id"`
 	BlockedBy  []string `json:"blocked_by,omitempty" jsonschema:"ids of tasks that must finish first; may reference external_ids from this batch"`
 	ExternalID string   `json:"external_id,omitempty" jsonschema:"your stable id for this task; repeating it returns the existing task instead of a duplicate"`
+	// From another list: its words are someone else's, so it's kept as written, tells nobody and starts nothing.
+	Imported bool `json:"-"`
 }
 
 type CreateTasksIn struct {
@@ -722,7 +724,7 @@ func (s *Service) CreateTasks(ctx context.Context, p *Principal, in CreateTasksI
 		byExt := map[string]string{}
 		fresh := make([]bool, len(in.Tasks))
 		for i, nt := range in.Tasks {
-			c.triage = triage && (!p.Member.IsAgent() || nt.Assignee == "")
+			c.triage = triage && !nt.Imported && (!p.Member.IsAgent() || nt.Assignee == "")
 			id, created, err := c.createOne(nt)
 			if err != nil {
 				return fmt.Errorf("task %d (%q): %w", i+1, nt.Title, err)
@@ -1043,7 +1045,7 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 				}
 			}
 		}
-		if assignee != nil {
+		if assignee != nil && !nt.Imported {
 			if err := c.notify(c.members[*assignee], "assigned", id, title); err != nil {
 				return "", false, err
 			}
@@ -1524,6 +1526,8 @@ type CommentIn struct {
 	Passage string `json:"passage,omitempty" jsonschema:"optional part of the task's text (body) this is about, as it reads"`
 	Before  string `json:"before,omitempty" jsonschema:"with passage: a few words just before it, when it appears more than once"`
 
+	Imported bool `json:"-"` // as in NewTask
+
 	extra commentExtra // set by the agent's own replies
 }
 
@@ -1538,6 +1542,7 @@ type commentExtra struct {
 
 	replyTo, quote string // the message this replies to, and the part of it quoted
 	passage        *PassageRef
+	imported       bool
 }
 
 // maxQuote is how much of a message a reply can quote.
@@ -1563,6 +1568,7 @@ func (s *Service) Comment(ctx context.Context, p *Principal, in CommentIn) (Task
 			return err
 		}
 		x := in.extra
+		x.imported = in.Imported
 		x.replyTo, x.quote = strings.TrimSpace(in.ReplyTo), in.Quote
 		if x.passage, err = newPassage(r.Body, in.Passage, in.Before); err != nil {
 			return err
@@ -1619,6 +1625,9 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 	}
 	if _, err := c.tx.Exec(c.ctx, `UPDATE tasks SET updated_at = now() WHERE id = $1`, taskID); err != nil {
 		return err
+	}
+	if x.imported {
+		return nil
 	}
 	// The person the agent did this for hears that it's done (once: not also as a mention).
 	if err := c.notifyDone(x.done, taskID, commentID, body); err != nil {

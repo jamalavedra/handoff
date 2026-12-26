@@ -74,7 +74,7 @@ func (c *call) webhookOut(agentID string) (*WebhookOut, error) {
 	return &o, nil
 }
 
-// SetWebhook sets, changes or removes an agent's webhook. Owners and admins only.
+// SetWebhook sets, changes or removes an agent's webhook. An admin can only remove someone else's.
 func (s *Service) SetWebhook(ctx context.Context, p *Principal, in SetWebhookIn) (*WebhookOut, error) {
 	var out *WebhookOut
 	err := s.run(ctx, p, func(c *call) error {
@@ -92,6 +92,9 @@ func (s *Service) SetWebhook(ctx context.Context, p *Principal, in SetWebhookIn)
 			if err == nil {
 				err = c.event("", "webhook_removed", map[string]any{"agent": m.Name})
 			}
+			return err
+		}
+		if _, err := c.owned(m.ID); err != nil {
 			return err
 		}
 		u, err := triageBaseURL(raw)
@@ -350,6 +353,13 @@ func (s *Service) webhookTick(ctx context.Context, org, slug string) {
 		if !ok {
 			return
 		}
+		if sees, err := s.agentSees(ctx, org, d.hook.agentID, d.payload.Task.ID); err != nil {
+			slog.Error("webhooks: access", "org", slug, "err", err)
+			continue // claimed for 2 minutes, then tried again
+		} else if !sees {
+			s.dropDelivery(ctx, org, d.notification)
+			continue
+		}
 		body, _ := json.Marshal(d.payload)
 		status, derr := s.post(ctx, d.hook, body)
 		s.recordWebhook(ctx, org, d.hook.agentID, status, derr)
@@ -432,6 +442,38 @@ func (s *Service) claimDelivery(ctx context.Context, org, slug string) (pendingD
 		return d, false
 	}
 	return d, found
+}
+
+// agentSees says whether the agent sees the task's project right now. The task itself may be in the trash:
+// the agent hears that its request to put it there was approved.
+func (s *Service) agentSees(ctx context.Context, orgID, agentID, task string) (sees bool, err error) {
+	org, err := s.OrgByID(ctx, orgID)
+	if err != nil {
+		return false, err
+	}
+	p, err := s.Principal(ctx, org, agentID, "webhook")
+	if err == nil {
+		err = s.run(ctx, p, func(c *call) error {
+			var project string
+			err := c.tx.QueryRow(c.ctx, `SELECT project_id::text FROM tasks WHERE id = $1`, task).Scan(&project)
+			sees = c.canSeeProject(project)
+			return err
+		})
+	}
+	if IsCode(err, ErrForbidden) { // the agent or its owner is gone
+		return false, nil
+	}
+	return sees, err
+}
+
+func (s *Service) dropDelivery(ctx context.Context, org string, notification int64) {
+	err := s.DB.InOrg(ctx, org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE webhook_deliveries SET failed_at = now(), last_error = 'the agent can''t open this task' WHERE notification_id = $1`, notification)
+		return err
+	})
+	if err != nil {
+		slog.Error("webhooks: drop", "notification", notification, "err", err)
+	}
 }
 
 // finishDelivery records the outcome, unless another worker claimed the delivery since (attempts moved on).

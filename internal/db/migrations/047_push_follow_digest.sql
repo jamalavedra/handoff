@@ -1,9 +1,10 @@
 -- devices: the phones a member gets push notifications on. A token belongs to whoever registered it
--- last: signing in as someone else on the same phone moves it.
+-- last: signing in as someone else on the same phone moves it. It goes with the sign-in it came from.
 CREATE TABLE devices (
     org_id        uuid NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
     token         text NOT NULL,
     member_id     uuid NOT NULL,
+    session_hash  bytea NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
     platform      text NOT NULL CHECK (platform IN ('ios', 'android')),
     environment   text NOT NULL DEFAULT 'production' CHECK (environment IN ('production', 'sandbox')),
     registered_at timestamptz NOT NULL DEFAULT now(),

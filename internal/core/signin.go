@@ -216,8 +216,9 @@ type RequireCompanyIn struct {
 	Required bool `json:"required"`
 }
 
-// RequireCompanySignIn makes the company's provider the only way in for members. Admins keep their
-// email links and guests theirs, so a provider that breaks, or is set up wrong, locks no admin out.
+// RequireCompanySignIn makes the company's provider the only way in for members with an address on its
+// verified domains. Admins keep their email links, so a provider that breaks, or is set up wrong, locks
+// none out; guests and members with another address, whom the provider can't vouch for, keep theirs.
 func (s *Service) RequireCompanySignIn(ctx context.Context, p *Principal, in RequireCompanyIn) (SignInOut, error) {
 	return s.runSignIn(ctx, p, func(c *call) error {
 		if in.Required {
@@ -234,12 +235,12 @@ func (s *Service) RequireCompanySignIn(ctx context.Context, p *Principal, in Req
 			case !worked:
 				return errf(ErrInvalid, "sign in with it once first, to know that it works")
 			}
-			// Everyone it's required of signs in again, with it.
-			if _, err := c.tx.Exec(c.ctx, `DELETE FROM sessions s USING members m WHERE m.org_id = s.org_id AND m.id = s.member_id AND NOT s.company AND m.role = 'member'`); err != nil {
-				return err
-			}
 		}
 		if _, err := c.tx.Exec(c.ctx, `UPDATE company_sign_in SET required = $1, updated_at = now()`, in.Required); err != nil {
+			return err
+		}
+		// Everyone it's required of now signs in again, with it.
+		if _, err := c.tx.Exec(c.ctx, `DELETE FROM sessions s USING members m WHERE m.org_id = s.org_id AND m.id = s.member_id AND NOT s.company AND `+auth.NeedsCompany); err != nil {
 			return err
 		}
 		return c.event("", "sign_in_changed", map[string]any{"required": in.Required})

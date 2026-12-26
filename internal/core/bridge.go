@@ -181,6 +181,14 @@ func (c *call) askBridge(to *Member, a bridgeAsk) (string, error) {
 	return "refused", nil
 }
 
+// dropRuns drops the work waiting for an agent whose computer has no working key any more. A run going
+// on ends by itself when its lease runs out.
+func (c *call) dropRuns(agentID string) error {
+	_, err := c.tx.Exec(c.ctx, `UPDATE bridge_runs SET state = 'dropped', ended_at = now()
+		WHERE agent_id = $1 AND state = 'queued' AND agent_id NOT IN (SELECT b.agent_id FROM `+liveBridges+`)`, agentID)
+	return err
+}
+
 // activeRun is what a person sees going on for a task on someone's computer, if anything.
 func (c *call) activeRun(taskID string) (*RunNowOut, error) {
 	if c.p.Member.IsAgent() || c.p.IsGuest() {
@@ -343,19 +351,21 @@ func (s *Service) BridgeAgents(ctx context.Context, p *Principal, computer strin
 // ErrNoRun is what a computer's key gets between runs.
 var ErrNoRun = errf(ErrForbidden, "this key works only while its computer is doing a task")
 
-// KeyPrincipal narrows a caller whose key belongs to a paired computer to the run it's on: what everyone
-// who can open that task sees, or that task alone while guests read its chat. Other keys pass unchanged.
+// KeyPrincipal narrows an agent on a paired computer to the run it's on: what everyone who can open that
+// task sees, or that task alone while guests read its chat. That goes for every key and sign-in the agent
+// has, since the tool may find another one on the computer. Between runs the computer's own key is refused
+// and the others, which its owner uses elsewhere, work as usual.
 func (s *Service) KeyPrincipal(ctx context.Context, p *Principal, key string) (*Principal, error) {
 	if p.IsGuest() {
 		return nil, ErrGuest
 	}
 	var project, task *string
-	var guests bool
+	var guests, computer bool
 	err := s.DB.InOrg(ctx, p.Org.ID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT t.id, t.project_id::text, EXISTS (SELECT 1 FROM task_shares s WHERE s.task_id = t.id AND s.revoked_at IS NULL)
+		return tx.QueryRow(ctx, `SELECT t.id, t.project_id::text, EXISTS (SELECT 1 FROM task_shares s WHERE s.task_id = t.id AND s.revoked_at IS NULL), k.token_hash = $2
 			FROM `+liveBridges+` LEFT JOIN bridge_runs r ON r.org_id = b.org_id AND r.agent_id = b.agent_id AND r.state = 'running'
 			LEFT JOIN tasks t ON t.org_id = r.org_id AND t.id = r.task_id AND t.deleted_at IS NULL
-			WHERE k.token_hash = $1`, auth.Hash(key)).Scan(&task, &project, &guests)
+			WHERE b.agent_id = $1`, p.Member.ID, auth.Hash(key)).Scan(&task, &project, &guests, &computer)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, nil
@@ -364,7 +374,10 @@ func (s *Service) KeyPrincipal(ctx context.Context, p *Principal, key string) (*
 		return nil, err
 	}
 	if task == nil {
-		return nil, ErrNoRun
+		if computer {
+			return nil, ErrNoRun
+		}
+		return p, nil
 	}
 	n := *p
 	if guests {

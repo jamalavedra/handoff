@@ -372,6 +372,12 @@ func TestBridgeKeyFollowsTheRun(t *testing.T) {
 	if !reads(task) || !reads(open) || reads(hidden) {
 		t.Fatal("a run in a shared project sees the wrong tasks")
 	}
+	// The tool may find another key of the agent's on the computer: it reaches no further.
+	if p, err := e.s.KeyPrincipal(e.ctx, cc, "hnd_another"); err != nil {
+		t.Fatal(err)
+	} else if _, err := e.s.GetTask(e.ctx, p, core.TaskIDIn{ID: hidden}); err == nil {
+		t.Fatal("another key reads past the run")
+	}
 	if _, err := e.s.ShareTask(e.ctx, joan, core.ShareTaskIn{Task: task, Email: "gus@out.test"}); err != nil {
 		t.Fatal(err)
 	}

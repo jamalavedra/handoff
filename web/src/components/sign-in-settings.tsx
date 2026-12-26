@@ -90,7 +90,7 @@ export function SignInSettings() {
           <div className="mt-6 max-w-md border-t border-border pt-4">
             {!s.worked && <p className="mb-2 text-foreground/70">Try it before you rely on it: <a className="underline underline-offset-2" href="/auth/company?next=/settings">sign in with it now</a>. You come back here.</p>}
             <Toggle label="Require company sign-in" checked={s.required} disabled={call.isPending || (!s.required && !s.worked)} onChange={() => go("require_company_sign_in", { required: !s.required })}
-              hint="Members can only sign in this way, and those signed in by email sign in again. Admins and guests can still use an email link, so nobody gets locked out of the settings." />
+              hint="Members with an address on your verified domains can only sign in this way, and those signed in by email sign in again. Admins, guests and people invited from other domains can still use an email link." />
             <ErrorText error={shown("require_company_sign_in")} />
           </div>
         )}

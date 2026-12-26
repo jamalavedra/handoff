@@ -18,7 +18,7 @@ func (s *Server) appCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 429, "too many attempts; wait a minute")
 		return
 	}
-	code, exp, err := s.Auth.CreateAppCode(r.Context(), p.Org.ID, p.Member.ID)
+	code, exp, err := s.Auth.CreateAppCode(r.Context(), p.Org.ID, p.Member.ID, p.Session)
 	if err != nil {
 		slog.Error("app code", "err", err)
 		writeErr(w, 500, "couldn't make a code")

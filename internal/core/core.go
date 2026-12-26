@@ -115,6 +115,8 @@ type Principal struct {
 	Owner *Member
 	// Via is the channel: web, mcp or api.
 	Via string
+	// Session is the hash of the sign-in a person came with; nil for keys and Handoff's own calls.
+	Session []byte
 	// within, when set, further limits the projects this principal sees (the assistant: the person's own).
 	within map[string]bool
 	// only, when set, is the one task this principal reaches: a run on someone's computer whose chat

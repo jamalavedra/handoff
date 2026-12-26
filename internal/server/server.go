@@ -252,21 +252,20 @@ func (s *Server) agentPrincipal(r *http.Request, via string) (*core.Principal, e
 	if tok == "" {
 		return nil, auth.ErrInvalid
 	}
-	var id string
+	var p *core.Principal
 	var err error
 	if strings.HasPrefix(tok, auth.APIKeyPrefix) {
-		p, err := s.keyPrincipal(r, via)
-		if err != nil {
-			return nil, err
-		}
-		return s.Svc.KeyPrincipal(r.Context(), p, tok)
+		p, err = s.keyPrincipal(r, via)
 	} else {
-		id, _, err = s.Auth.AccessTokenMember(r.Context(), org.ID, tok)
+		var id string
+		if id, _, err = s.Auth.AccessTokenMember(r.Context(), org.ID, tok); err == nil {
+			p, err = s.Svc.Principal(r.Context(), org, id, via)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.Svc.Principal(r.Context(), org, id, via)
+	return s.Svc.KeyPrincipal(r.Context(), p, tok)
 }
 
 func (s *Server) sessionPrincipal(r *http.Request) (*core.Principal, error) {
@@ -286,6 +285,7 @@ func (s *Server) sessionPrincipal(r *http.Request) (*core.Principal, error) {
 	if p.Member.IsAgent() {
 		return nil, auth.ErrInvalid
 	}
+	p.Session = auth.Hash(c.Value)
 	return p, nil
 }
 

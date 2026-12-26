@@ -145,13 +145,14 @@ func (s *Service) EnsureSingleOrg(ctx context.Context, adminEmail string) error 
 
 // CanSignIn reports, without changing anything, whether this email may sign in with a link (or Google):
 // an invited or active member, or an address on a domain whose people may join or ask to. Where company
-// sign-in is required, only admins and guests may.
+// sign-in is required, people it vouches for may not (auth.NeedsCompany), nor anyone new on their domains.
 func (s *Service) CanSignIn(ctx context.Context, org *Org, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	return s.DB.InOrg(ctx, org.ID, func(tx pgx.Tx) error {
 		var status, role string
 		var required bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_sign_in WHERE required)`).Scan(&required); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_sign_in WHERE required)
+			AND EXISTS (SELECT 1 FROM org_domains WHERE verified_at IS NOT NULL AND domain = $1)`, emailDomain(email)).Scan(&required); err != nil {
 			return err
 		}
 		err := tx.QueryRow(ctx, `SELECT status, role FROM members WHERE kind = 'human' AND lower(email) = $1`, email).Scan(&status, &role)

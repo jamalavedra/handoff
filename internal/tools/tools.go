@@ -178,7 +178,7 @@ func All(s *core.Service) []*Tool {
 		def(Tool{Name: "delete_persona", Destructive: true, Description: "Admins: take an agent's instructions away; it stays an agent, but Handoff no longer runs it."}, s.DeletePersona),
 		def(Tool{Name: "list_approvals", ReadOnly: true, Description: "Pending agent requests you can decide."}, s.ListApprovals),
 		def(Tool{Name: "decide_approval", Description: "Approve or reject an agent request."}, s.DecideApproval),
-		def(Tool{Name: "set_webhook", Description: "Owners and admins: POST an agent's notifications (assigned, mentioned, due, approvals) to a URL, signed with a secret returned once. Empty url removes it; rotate=true issues a new secret."}, s.SetWebhook),
+		def(Tool{Name: "set_webhook", Description: "The agent's owner (an admin can only remove it): POST an agent's notifications (assigned, mentioned, due, approvals) to a URL, signed with a secret returned once. Empty url removes it; rotate=true issues a new secret."}, s.SetWebhook),
 		def(Tool{Name: "test_webhook", Description: "Owners and admins: send a ping to an agent's webhook and report the answer."}, s.TestWebhook),
 		def(Tool{Name: "run_automation", Description: "Run a repeating task assigned to an agent now: the workspace's agent takes it on, or another agent's webhook is called with task.due."}, s.RunAutomation),
 		def(Tool{Name: "take_over_automation", Description: "Take over an automation whose maker has left; it runs for you from then on."}, s.TakeOverAutomation),

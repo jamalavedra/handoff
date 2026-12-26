@@ -147,7 +147,7 @@ func bd(args []string) error {
 	fl := flag.NewFlagSet("bd "+args[0], flag.ExitOnError)
 	slug := fl.String("org", "", "workspace slug")
 	as := fl.String("as", "", "email of the person the changes are recorded under")
-	project := fl.String("project", "", "project name or id (import default: Inbox; export default: all)")
+	project := fl.String("project", "", "project name or id (import default: Inbox; export default: all but those only you see)")
 	_ = fl.Parse(args[1:])
 	ctx := context.Background()
 	_, svc, err := open(ctx)
@@ -168,8 +168,11 @@ func bd(args []string) error {
 		return err
 	}
 	if args[0] == "export" {
-		n, err := beads.Export(ctx, svc, p, *project, os.Stdout)
+		n, left, err := beads.Export(ctx, svc, p, *project, os.Stdout)
 		fmt.Fprintf(os.Stderr, "exported %d tasks\n", n)
+		if left > 0 {
+			fmt.Fprintf(os.Stderr, "left out %d in projects only %s sees; -project exports one of those\n", left, *as)
+		}
 		return err
 	}
 	res, err := beads.Import(ctx, svc, p, *project, os.Stdin)

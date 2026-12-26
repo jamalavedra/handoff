@@ -69,10 +69,19 @@ func (s *Store) CreateSession(ctx context.Context, orgID, memberID string, compa
 	return tok, err
 }
 
+// NeedsCompany is the SQL for members m who have to sign in with the company's provider: where it's
+// required, all but admins, guests, and those with an address it can't vouch for.
+const NeedsCompany = `(m.role = 'member' AND EXISTS (SELECT 1 FROM company_sign_in WHERE required)
+	AND EXISTS (SELECT 1 FROM org_domains o WHERE o.verified_at IS NOT NULL AND o.domain = split_part(lower(m.email), '@', 2)))`
+
+// LiveSessions are the sessions s, of members m, that still work.
+const LiveSessions = `sessions s JOIN members m ON m.org_id = s.org_id AND m.id = s.member_id
+	AND s.expires_at > now() AND (s.company OR NOT ` + NeedsCompany + `)`
+
 func (s *Store) SessionMember(ctx context.Context, orgID, tok string) (string, error) {
 	var id string
 	err := s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT member_id::text FROM sessions WHERE token_hash = $1 AND expires_at > now()`, Hash(tok)).Scan(&id)
+		return tx.QueryRow(ctx, `SELECT m.id::text FROM `+LiveSessions+` WHERE s.token_hash = $1`, Hash(tok)).Scan(&id)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrInvalid
@@ -172,8 +181,9 @@ func normalizeAppCode(s string) (string, bool) {
 	return s, true
 }
 
-// CreateAppCode issues a single-use code for a member; a new code retires their unused ones.
-func (s *Store) CreateAppCode(ctx context.Context, orgID, memberID string) (code string, expires time.Time, err error) {
+// CreateAppCode issues a single-use code for the member signed in with session; a new code retires their
+// unused ones.
+func (s *Store) CreateAppCode(ctx context.Context, orgID, memberID string, session []byte) (code string, expires time.Time, err error) {
 	raw := newAppCode()
 	expires = time.Now().Add(AppCodeTTL)
 	err = s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
@@ -188,8 +198,9 @@ func (s *Store) CreateAppCode(ctx context.Context, orgID, memberID string) (code
 			return err
 		}
 		norm, _ := normalizeAppCode(raw)
-		_, err = tx.Exec(ctx, `INSERT INTO app_codes (org_id, member_id, code_hash, expires_at) VALUES ($1, $2, $3, $4)`,
-			orgID, memberID, Hash(norm), expires)
+		_, err = tx.Exec(ctx, `INSERT INTO app_codes (org_id, member_id, code_hash, expires_at, company)
+			VALUES ($1, $2, $3, $4, coalesce((SELECT company FROM sessions WHERE token_hash = $5), false))`,
+			orgID, memberID, Hash(norm), expires, session)
 		return err
 	})
 	return raw, expires, err
@@ -204,13 +215,17 @@ func (s *Store) RedeemAppCode(ctx context.Context, orgID, code string) (memberID
 	}
 	tok = NewToken("")
 	err = s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
+		var company bool
 		if err := tx.QueryRow(ctx, `UPDATE app_codes SET used_at = now()
-			WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING member_id::text`, Hash(norm)).Scan(&memberID); err != nil {
+			WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING member_id::text, company`, Hash(norm)).Scan(&memberID, &company); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, org_id, member_id, expires_at) VALUES ($1, $2, $3, $4)`,
-			Hash(tok), orgID, memberID, time.Now().Add(SessionTTL))
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash, org_id, member_id, expires_at, company) VALUES ($1, $2, $3, $4, $5)`,
+			Hash(tok), orgID, memberID, time.Now().Add(SessionTTL), company); err != nil {
+			return err
+		}
+		// A code from before company sign-in was required is no way around it.
+		return tx.QueryRow(ctx, `SELECT m.id::text FROM `+LiveSessions+` WHERE s.token_hash = $1`, Hash(tok)).Scan(&memberID)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrInvalid

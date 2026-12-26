@@ -138,7 +138,7 @@ handoff bd import -org acme -as you@acme.com -project Engineering < .beads/issue
 handoff bd export -org acme -as you@acme.com > issues.jsonl
 ```
 
-Or `POST /api/beads/import` and `GET /api/beads/export` with an agent key. Imports are idempotent (beads IDs are kept as `external_id`) and keep dependencies, comments and closed status.
+Or `POST /api/beads/import` and `GET /api/beads/export` with an agent key. Imports are idempotent (beads IDs are kept as `external_id`) and keep dependencies, comments and closed status; they notify nobody and start no agent. An export leaves out projects only you see, unless you name one with `-project`.
 
 ## Layout
 

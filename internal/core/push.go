@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/joalavedra/handoff/internal/auth"
 )
 
 // Push notifications for the phone apps. A notification for someone with a registered phone is marked
@@ -55,6 +57,9 @@ type DeviceOut struct {
 // RegisterDevice sends the caller's push notifications to this phone from now on, and nobody else's.
 func (s *Service) RegisterDevice(ctx context.Context, p *Principal, in RegisterDeviceIn) (DeviceOut, error) {
 	var out DeviceOut
+	if p.Session == nil {
+		return out, errf(ErrInvalid, "sign in on the phone first")
+	}
 	err := s.runShared(ctx, p, func(c *call) error {
 		tok := strings.TrimSpace(in.Token)
 		env := "production"
@@ -77,9 +82,9 @@ func (s *Service) RegisterDevice(ctx context.Context, p *Principal, in RegisterD
 		default:
 			return errf(ErrInvalid, "platform must be ios or android")
 		}
-		if _, err := c.tx.Exec(c.ctx, `INSERT INTO devices (org_id, token, member_id, platform, environment) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (org_id, token) DO UPDATE SET member_id = EXCLUDED.member_id, platform = EXCLUDED.platform,
-				environment = EXCLUDED.environment, registered_at = clock_timestamp()`, p.Org.ID, tok, p.Member.ID, in.Platform, env); err != nil {
+		if _, err := c.tx.Exec(c.ctx, `INSERT INTO devices (org_id, token, member_id, platform, environment, session_hash) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (org_id, token) DO UPDATE SET member_id = EXCLUDED.member_id, session_hash = EXCLUDED.session_hash, platform = EXCLUDED.platform,
+				environment = EXCLUDED.environment, registered_at = clock_timestamp()`, p.Org.ID, tok, p.Member.ID, in.Platform, env, p.Session); err != nil {
 			return err
 		}
 		out.Registered = true
@@ -391,7 +396,7 @@ func (s *Service) preparePush(ctx context.Context, org *Org, j pushJob) (pushMes
 		if msg.Kind != "assigned" && j.excerpt != "" {
 			msg.Body += "\n" + j.excerpt
 		}
-		rows, err := c.tx.Query(c.ctx, `SELECT token, platform, environment FROM devices WHERE member_id = $1`, p.Member.ID)
+		rows, err := c.tx.Query(c.ctx, `SELECT d.token, d.platform, d.environment FROM devices d JOIN `+auth.LiveSessions+` ON s.token_hash = d.session_hash WHERE d.member_id = $1`, p.Member.ID)
 		if err != nil {
 			return err
 		}
