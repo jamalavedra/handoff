@@ -44,7 +44,7 @@ class TourTest : AppTest() {
         tap("View")
         see("Group by")
         shot("09-view")
-        back()
+        closeSheet("Group by")
         tap("Notes")
         tap("What we know about the launch", whole = false)
         see("40 shops")

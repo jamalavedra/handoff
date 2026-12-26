@@ -86,8 +86,7 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-autolink:0.33.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }

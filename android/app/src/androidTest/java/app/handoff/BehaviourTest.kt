@@ -5,9 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -28,8 +25,7 @@ class BehaviourTest : AppTest() {
         tap("Add todo")
         waitFor("the todo on the server") { task(t.id).task.todos.any { it.text == "Measure one" } }
         waitFor("the title on the server") { task(t.id).task.title == "Order fifty boxes" }
-        ui.waitForIdle()
-        tap("Measure one", whole = true)
+        tap("Done: Measure one")
         waitFor("the todo ticked") { task(t.id).task.todos.single().done }
         tap("Due: no date")
         tap("Tomorrow")
@@ -189,14 +185,13 @@ class BehaviourTest : AppTest() {
         see("Tasks", whole = true)
         tap("View")
         tap("Board")
-        back()
+        closeSheet("Group by")
         see("Working")
-        ui.onNode(hasText(t.title)).performTouchInput { longClick() }
+        hold(t.title)
         see("Move “${t.title}” to")
         tap("Working", last = true)
         waitFor("it in progress") { task(t.id).task.status == "in_progress" }
         tap("View")
-        see("Save as new view…")
         tap("Save as new view…")
         type("Name", view)
         tap("Save")

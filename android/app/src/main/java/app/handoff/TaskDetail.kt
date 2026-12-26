@@ -261,7 +261,7 @@ private fun Todos(q: Query<TaskDetail>, t: TaskItem, locked: Boolean) {
                 val fixed = locked || td.id.startsWith("new-")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(td.done, { on -> change(t.todos.map { if (it.id == td.id) it.copy(done = on) else it }, { tool("update_todo", "id" to td.id, "done" to on) }) },
-                        Modifier.offset(x = (-12).dp).semantics { contentDescription = td.text }, enabled = !fixed)
+                        Modifier.offset(x = (-12).dp).semantics { contentDescription = "Done: ${td.text}" }, enabled = !fixed)
                     Column(Modifier.weight(1f).offset(x = (-12).dp)) {
                         InlineText(td.text, "Todo: ${td.text}", { v -> change(t.todos.map { if (it.id == td.id) it.copy(text = v) else it }, { tool("update_todo", "id" to td.id, "text" to v) }) },
                             Modifier.fillMaxWidth(), !fixed, TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = if (td.done) hc.mutedFg else hc.fg, textDecoration = if (td.done) TextDecoration.LineThrough else null))
