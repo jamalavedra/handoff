@@ -150,6 +150,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_request", "PKCE with S256 is required")
 		return
 	}
+	if bridgeTools(q.Get("scope")) != nil && !loopback(redirect) {
+		fail("invalid_scope", "a computer is paired from that computer only")
+		return
+	}
 	req := &auth.Request{ClientID: c.ID, RedirectURI: redirect, State: q.Get("state"), CodeChallenge: q.Get("code_challenge"),
 		Scope: q.Get("scope"), Resource: q.Get("resource")}
 	if err := s.Auth.SaveRequest(r.Context(), org.ID, req); err != nil {
@@ -175,7 +179,17 @@ func (s *Server) oauthRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := url.Parse(req.RedirectURI)
-	writeJSON(w, 200, map[string]any{"client_name": c.Name, "redirect_host": u.Host, "org": p.Org.Name})
+	out := map[string]any{"client_name": c.Name, "redirect_host": u.Host, "org": p.Org.Name}
+	if tools := bridgeTools(req.Scope); tools != nil {
+		computer := bridgeComputer(c)
+		choices, err := s.Svc.BridgeChoices(r.Context(), p, computer, tools)
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		out["bridge"] = map[string]any{"code": auth.PairCode(req.CodeChallenge), "computer": computer, "tools": choices}
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +201,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		Request string `json:"request"`
 		Approve bool   `json:"approve"`
 		Name    string `json:"name"`
+		// Agents is, for a computer being paired, the agent picked for each tool; none for a new one.
+		Agents map[string]string `json:"agents"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, 400, "bad request")
@@ -218,12 +234,23 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = c.Name
 	}
-	agent, err := s.Svc.AgentForClient(r.Context(), p, c.ID, name)
-	if err != nil {
-		writeCoreErr(w, err)
-		return
+	var agentID string
+	var bridge map[string]string
+	if tools := bridgeTools(req.Scope); tools != nil {
+		if bridge, err = s.Svc.BridgeAgents(r.Context(), p, bridgeComputer(c), tools, in.Agents); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		agentID = bridge[tools[0]]
+	} else {
+		agent, err := s.Svc.AgentForClient(r.Context(), p, c.ID, name)
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		agentID = agent.ID
 	}
-	code, err := s.Auth.IssueCode(r.Context(), p.Org.ID, req, agent.ID)
+	code, err := s.Auth.IssueCode(r.Context(), p.Org.ID, req, agentID, bridge)
 	if err != nil {
 		writeErr(w, 500, "internal error")
 		return
@@ -270,8 +297,13 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		oauthErr(w, 400, "invalid_grant", "code or refresh token is invalid, expired or already used")
 		return
 	}
-	if _, err := s.Svc.Principal(r.Context(), org, t.MemberID, "mcp"); err != nil {
+	p, err := s.Svc.Principal(r.Context(), org, t.MemberID, "mcp")
+	if err != nil {
 		oauthErr(w, 400, "invalid_grant", "this agent was revoked")
+		return
+	}
+	if t.Bridge != nil {
+		writeJSON(w, 200, map[string]any{"token_type": "Bearer", "bridge": t.Bridge, "owner": p.Owner.Email})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"access_token": t.Access, "token_type": "Bearer", "expires_in": t.ExpiresIn,

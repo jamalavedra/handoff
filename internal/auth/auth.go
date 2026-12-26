@@ -139,6 +139,15 @@ func newAppCode() string {
 	if _, err := rand.Read(b); err != nil {
 		panic(err)
 	}
+	return codeOf(b)
+}
+
+// PairCode is the code a person compares when they approve `handoff bridge`: the terminal and the browser
+// each work it out from the sign-in's PKCE challenge, so it matches only when both are the same sign-in.
+func PairCode(challenge string) string { return codeOf(Hash("bridge:" + challenge)) }
+
+// codeOf writes 5 bytes as 8 characters people can read out.
+func codeOf(b []byte) string {
 	var c [8]byte
 	v := uint64(b[0])<<32 | uint64(b[1])<<24 | uint64(b[2])<<16 | uint64(b[3])<<8 | uint64(b[4])
 	for i := 7; i >= 0; i-- {
@@ -310,11 +319,12 @@ func (s *Store) DeleteRequest(ctx context.Context, orgID, id string) error {
 	})
 }
 
-func (s *Store) IssueCode(ctx context.Context, orgID string, r *Request, memberID string) (string, error) {
+// IssueCode's bridge names the agents of a computer being paired, by tool; nil for any other client.
+func (s *Store) IssueCode(ctx context.Context, orgID string, r *Request, memberID string, bridge map[string]string) (string, error) {
 	code := NewToken("")
 	err := s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO oauth_codes (code_hash, org_id, client_id, member_id, redirect_uri, code_challenge, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, Hash(code), orgID, r.ClientID, memberID, r.RedirectURI, r.CodeChallenge, time.Now().Add(CodeTTL))
+		_, err := tx.Exec(ctx, `INSERT INTO oauth_codes (code_hash, org_id, client_id, member_id, redirect_uri, code_challenge, expires_at, bridge)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, Hash(code), orgID, r.ClientID, memberID, r.RedirectURI, r.CodeChallenge, time.Now().Add(CodeTTL), bridge)
 		if err != nil {
 			return err
 		}
@@ -329,27 +339,42 @@ func VerifyPKCE(verifier, challenge string) bool {
 	if len(verifier) < 43 || len(verifier) > 128 {
 		return false
 	}
-	h := sha256.Sum256([]byte(verifier))
-	got := base64.RawURLEncoding.EncodeToString(h[:])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
+	return subtle.ConstantTimeCompare([]byte(Challenge(verifier)), []byte(challenge)) == 1
 }
+
+// Challenge is the S256 code_challenge of a verifier.
+func Challenge(verifier string) string { return base64.RawURLEncoding.EncodeToString(Hash(verifier)) }
 
 type Tokens struct {
 	Access, Refresh string
 	ExpiresIn       int
 	MemberID        string
+	Bridge          []BridgeKey // instead of tokens, when a computer was paired
+}
+
+// BridgeKey is what a paired computer keeps for one of its tools.
+type BridgeKey struct {
+	Tool string `json:"tool"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Key  string `json:"key"`
 }
 
 // ExchangeCode redeems a single-use code. Replaying a used code revokes the tokens it minted.
 func (s *Store) ExchangeCode(ctx context.Context, orgID, clientID, code, redirectURI, verifier string) (*Tokens, error) {
 	var t *Tokens
-	var replayed struct{ member, client string }
+	var replayed struct {
+		member, client string
+		bridge         []string
+		at             time.Time
+	}
 	err := s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
 		var member, redirect, challenge, cid string
 		var used *time.Time
 		var expires time.Time
-		err := tx.QueryRow(ctx, `SELECT client_id, member_id::text, redirect_uri, code_challenge, used_at, expires_at FROM oauth_codes
-			WHERE code_hash = $1 FOR UPDATE`, Hash(code)).Scan(&cid, &member, &redirect, &challenge, &used, &expires)
+		var bridge map[string]string
+		err := tx.QueryRow(ctx, `SELECT client_id, member_id::text, redirect_uri, code_challenge, used_at, expires_at, bridge FROM oauth_codes
+			WHERE code_hash = $1 FOR UPDATE`, Hash(code)).Scan(&cid, &member, &redirect, &challenge, &used, &expires, &bridge)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalid
 		}
@@ -360,13 +385,21 @@ func (s *Store) ExchangeCode(ctx context.Context, orgID, clientID, code, redirec
 			return ErrInvalid
 		}
 		if used != nil {
-			replayed.member, replayed.client = member, cid
+			replayed.member, replayed.client, replayed.at = member, cid, *used
+			for _, id := range bridge {
+				replayed.bridge = append(replayed.bridge, id)
+			}
 			return ErrInvalid
 		}
 		if redirect != redirectURI || time.Now().After(expires) || !VerifyPKCE(verifier, challenge) {
 			return ErrInvalid
 		}
 		if _, err := tx.Exec(ctx, `UPDATE oauth_codes SET used_at = now() WHERE code_hash = $1`, Hash(code)); err != nil {
+			return err
+		}
+		if bridge != nil {
+			t = &Tokens{MemberID: member}
+			t.Bridge, err = bridgeKeys(ctx, tx, orgID, bridge)
 			return err
 		}
 		t, err = mint(ctx, tx, orgID, clientID, member)
@@ -377,12 +410,46 @@ func (s *Store) ExchangeCode(ctx context.Context, orgID, clientID, code, redirec
 		if rerr := s.DB.InOrg(ctx, orgID, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE oauth_tokens SET revoked_at = now() WHERE member_id = $1 AND client_id = $2 AND revoked_at IS NULL`,
 				replayed.member, replayed.client)
+			if err != nil {
+				return err
+			}
+			// Keys were made in the transaction that used the code, so they share its time.
+			_, err = tx.Exec(ctx, `UPDATE api_keys SET revoked_at = now() WHERE member_id = ANY($1::uuid[]) AND created_at = $2 AND revoked_at IS NULL`,
+				replayed.bridge, replayed.at)
 			return err
 		}); rerr != nil {
 			return nil, rerr
 		}
 	}
 	return t, err
+}
+
+// bridgeKeys gives each paired agent a key of its own; the one its computer had before stops working.
+func bridgeKeys(ctx context.Context, tx pgx.Tx, orgID string, agents map[string]string) ([]BridgeKey, error) {
+	var out []BridgeKey
+	for tool, id := range agents {
+		k := BridgeKey{Tool: tool, ID: id, Key: NewToken(APIKeyPrefix)}
+		var keyID string
+		err := tx.QueryRow(ctx, `INSERT INTO api_keys (org_id, member_id, token_hash, hint, created_by)
+			SELECT org_id, id, $2, $3, owner_id FROM members WHERE id = $1 AND status = 'active' RETURNING id::text, (SELECT name FROM members WHERE id = $1)`,
+			id, Hash(k.Key), k.Key[:8]+"…"+k.Key[len(k.Key)-4:]).Scan(&keyID, &k.Name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalid
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE api_keys SET revoked_at = now() WHERE id = (SELECT key_id FROM agent_bridges WHERE agent_id = $1)`, id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agent_bridges (org_id, agent_id, key_id, tool) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (org_id, agent_id) DO UPDATE SET key_id = EXCLUDED.key_id, tool = EXCLUDED.tool, computer = '', folder = '', mode = 'edit',
+				limit_minutes = 0, allowed = '{}', last_seen_at = NULL, paired_at = now()`, orgID, id, keyID, tool); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, nil
 }
 
 func mint(ctx context.Context, tx pgx.Tx, orgID, clientID, memberID string) (*Tokens, error) {

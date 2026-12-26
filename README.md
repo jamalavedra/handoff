@@ -49,7 +49,7 @@ Each company gets a workspace at `acme.<your-domain>` (or its own domain), or yo
 
 MCP endpoint: `https://acme.<domain>/mcp` (streamable HTTP). Add it as a custom connector in Claude or ChatGPT and sign in; headless agents send `Authorization: Bearer hnd_...`. Every tool is also `POST /api/tools/<name>` with a JSON body.
 
-`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `edit_comment` · `delete_comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `list_attachments` · `read_attachment` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
+`get_context` · `list_ready` · `search_tasks` · `get_task` · `create_tasks` · `update_task` · `claim_task` · `release_task` · `close_task` · `comment` · `edit_comment` · `delete_comment` · `react` · `add_todos` · `update_todo` · `remove_todo` · `list_notes` · `get_note` · `create_note` · `update_note` · `trash_note` · `restore_note` · `list_attachments` · `read_attachment` · `link_tasks` · `trash_task` · `restore_task` · `list_projects` · `list_members` · `inbox` · `wait_for_work` · `mark_read` · `what_changed` · `watch_task` · `activity` · `list_automation_runs`
 
 Each workspace serves agent docs at `/llms.txt` and `/llms-full.txt`, with its real addresses and a tool reference generated from the live registry. The Agents page has a prompt to paste into any agent that connects it and gets it started.
 

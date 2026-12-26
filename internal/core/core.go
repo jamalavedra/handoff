@@ -118,6 +118,9 @@ type Principal struct {
 	Via string
 	// within, when set, further limits the projects this principal sees (the assistant: the person's own).
 	within map[string]bool
+	// only, when set, is the one task this principal reaches: a run on someone's computer whose chat
+	// guests read (see bridge.go).
+	only string
 	// personal marks the agent working in a person's own assistant, not on a task everyone sees: the
 	// tasks it makes for them are routed like ones they add themselves.
 	personal bool
@@ -168,6 +171,9 @@ type Service struct {
 	OutboundHTTP *http.Client
 	// OnProgress, when set, also gets every progress payload the agent publishes (tests).
 	OnProgress func(payload []byte)
+	// OnWait, when set, is called as a call starts to wait: the server listens for what wakes it (wait.go).
+	OnWait     func()
+	waits      waiters
 	triageJobs chan triageJob
 	replyJobs  chan replyJob
 	// outboundHTTP is the shared guarded client, built on first use.
@@ -180,7 +186,8 @@ type Service struct {
 }
 
 func New(d *db.DB, cfg *config.Config) *Service {
-	return &Service{DB: d, Cfg: cfg, triageJobs: make(chan triageJob, 1024), replyJobs: make(chan replyJob, 256), hookSlots: make(chan struct{}, 8), jobWake: make(chan struct{}, 1)}
+	return &Service{DB: d, Cfg: cfg, triageJobs: make(chan triageJob, 1024), replyJobs: make(chan replyJob, 256), hookSlots: make(chan struct{}, 8), jobWake: make(chan struct{}, 1),
+		waits: waiters{open: map[string]map[chan struct{}]struct{}{}, closing: make(chan struct{})}}
 }
 
 // call wraps a principal-scoped transaction and loads the per-call view of the org.
@@ -306,6 +313,9 @@ func (c *call) loadProjects() error {
 	}
 	if c.visible == nil {
 		c.visible = []string{}
+	}
+	if c.p.only != "" {
+		c.visible, c.shared = []string{}, []string{c.p.only}
 	}
 	return nil
 }

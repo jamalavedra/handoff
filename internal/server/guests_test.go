@@ -286,7 +286,7 @@ func (g *guestFixture) sql(q string, args ...any) {
 
 // endListener drops the server's LISTEN connection when the test ends: it's held for the server's
 // life, and closing the test database waits for it.
-func (g *guestFixture) endListener() {
+func (g *fixture) endListener() {
 	g.t.Cleanup(func() {
 		ctx := context.Background()
 		var db string

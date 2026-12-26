@@ -43,9 +43,11 @@ type Server struct {
 
 func New(cfg *config.Config, svc *core.Service, m *mail.Mailer, static fs.FS, version string) *Server {
 	all := tools.All(svc)
-	return &Server{Cfg: cfg, Svc: svc, Auth: &auth.Store{DB: svc.DB}, Mail: m, Static: static, Version: version,
+	srv := &Server{Cfg: cfg, Svc: svc, Auth: &auth.Store{DB: svc.DB}, Mail: m, Static: static, Version: version,
 		tools: all, byName: tools.ByName(all), limiter: newLimiter(10, time.Minute),
 		live: &hub{subs: map[string]map[chan liveMsg]struct{}{}}}
+	svc.OnWait = srv.startListening
+	return srv
 }
 
 type ctxKey int
@@ -98,6 +100,11 @@ func (s *Server) Handler() http.Handler {
 	org.HandleFunc("GET /api/agents/{id}/keys", s.listKeys)
 	org.HandleFunc("POST /api/agents/{id}/keys", s.createKey)
 	org.HandleFunc("DELETE /api/agents/{id}/keys/{key}", s.revokeKey)
+	org.HandleFunc("GET /api/bridge", s.bridgeStatus)
+	org.HandleFunc("POST /api/bridge/poll", s.bridgePoll)
+	org.HandleFunc("POST /api/bridge/runs/{id}/start", s.bridgeStart)
+	org.HandleFunc("POST /api/bridge/runs/{id}/step", s.bridgeStep)
+	org.HandleFunc("POST /api/bridge/runs/{id}/finish", s.bridgeFinish)
 	org.HandleFunc("GET /api/beads/export", s.beadsExport)
 	org.HandleFunc("POST /api/beads/import", s.beadsImport)
 	org.HandleFunc("GET /llms.txt", s.llms)
@@ -231,7 +238,11 @@ func (s *Server) agentPrincipal(r *http.Request, via string) (*core.Principal, e
 	var id string
 	var err error
 	if strings.HasPrefix(tok, auth.APIKeyPrefix) {
-		id, err = s.Auth.APIKeyMember(r.Context(), org.ID, tok)
+		p, err := s.keyPrincipal(r, via)
+		if err != nil {
+			return nil, err
+		}
+		return s.Svc.KeyPrincipal(r.Context(), p, tok)
 	} else {
 		id, _, err = s.Auth.AccessTokenMember(r.Context(), org.ID, tok)
 	}
@@ -276,6 +287,10 @@ func (s *Server) apiPrincipal(w http.ResponseWriter, r *http.Request) *core.Prin
 func (s *Server) anyPrincipal(w http.ResponseWriter, r *http.Request) *core.Principal {
 	if bearer(r) != "" {
 		p, err := s.agentPrincipal(r, "api")
+		if errors.Is(err, core.ErrNoRun) {
+			writeCoreErr(w, err)
+			return nil
+		}
 		if err != nil {
 			writeErr(w, 401, "invalid or expired token")
 			return nil
@@ -435,6 +450,10 @@ func (s *Server) mcp() http.Handler {
 		DisableLocalhostProtection: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.agentPrincipal(r, "mcp")
+		if errors.Is(err, core.ErrNoRun) {
+			writeCoreErr(w, err)
+			return
+		}
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+s.resourceMetadataURL(r)+`"`)
 			writeErr(w, 401, "authentication required: add this URL to your MCP client to sign in, or send an agent API key as a Bearer token")

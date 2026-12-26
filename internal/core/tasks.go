@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
@@ -571,6 +572,7 @@ type TaskDetailOut struct {
 	Events   []EventOut   `json:"events"`
 	Here     []HereOut    `json:"here" jsonschema:"others who have this task open right now"`
 	Viewed   []ViewedOut  `json:"viewed,omitempty" jsonschema:"for people: when others last opened it"`
+	Run      *RunNowOut   `json:"run,omitempty" jsonschema:"for people: work on this task waiting for, or going on, on someone's own computer"`
 }
 
 func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskDetailOut, error) {
@@ -641,6 +643,9 @@ func (s *Service) GetTask(ctx context.Context, p *Principal, in TaskIDIn) (TaskD
 		}
 		rows.Close()
 		if err := c.loadReactions(out.Comments); err != nil {
+			return err
+		}
+		if out.Run, err = c.activeRun(r.ID); err != nil {
 			return err
 		}
 		// The newest events, oldest first.
@@ -1034,6 +1039,9 @@ func (c *call) createOne(nt NewTask) (string, bool, error) {
 			if err := c.notify(c.members[*assignee], "assigned", id, title); err != nil {
 				return "", false, err
 			}
+			if _, err := c.askBridge(c.members[*assignee], bridgeAsk{task: id, kind: "assigned", explicit: true, repeats: repeat != ""}); err != nil {
+				return "", false, err
+			}
 			if err := c.startNew(id, c.members[*assignee], repeat != "", triage != nil); err != nil {
 				return "", false, err
 			}
@@ -1246,14 +1254,17 @@ func (c *call) updateTask(in UpdateTaskIn) (*taskRow, error) {
 	if err := c.notify(newAssignee, "assigned", r.ID, r.Title); err != nil {
 		return nil, err
 	}
+	repeats := r.Repeat != ""
+	if in.Repeat != nil {
+		repeats = changed["repeat"] != ""
+	}
+	if _, err := c.askBridge(newAssignee, bridgeAsk{task: r.ID, kind: "assigned", explicit: true, repeats: repeats}); err != nil {
+		return nil, err
+	}
 	if person := c.asker(newAssignee); person != nil {
 		hosted, err := c.hosted()
 		if err != nil {
 			return nil, err
-		}
-		repeats := r.Repeat != ""
-		if in.Repeat != nil {
-			repeats = changed["repeat"] != ""
 		}
 		// An automation starts on its schedule, or with Run now.
 		if hosted[newAssignee.ID] && !repeats {
@@ -1617,6 +1628,20 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 			return err
 		}
 	}
+	bridged, err := c.bridged()
+	if err != nil {
+		return err
+	}
+	if c.p.Member.IsAgent() || c.p.IsGuest() {
+		// Neither starts work on someone's computer; mentioned by one, its agent says so.
+		for _, m := range mentioned {
+			if bridged[m.ID] {
+				if _, err := c.askBridge(m, bridgeAsk{task: taskID, kind: "message", comment: &commentID}); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// A person talking to an agent Handoff runs, the workspace's own or a persona (by @mention, or on a
 	// task it owns), gets an answer from it in this chat, once this comment is committed.
 	if !c.p.Member.IsAgent() && !c.p.IsGuest() {
@@ -1624,10 +1649,13 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 		if err != nil {
 			return err
 		}
+		// Those on someone's own computer are talked to the same way.
+		answers := maps.Clone(hosted)
+		maps.Copy(answers, bridged)
 		// The agent handed this back for the person's input: their answer hands it to the agent again.
 		var agentID string
 		if waitingOn == c.p.Member.ID {
-			if agentID, err = c.handedBackBy(taskID, hosted); err != nil {
+			if agentID, err = c.handedBackBy(taskID, answers); err != nil {
 				return err
 			}
 		}
@@ -1640,14 +1668,21 @@ func (c *call) addComment(taskID, body string, x commentExtra) error {
 				return err
 			}
 		}
-		for _, id := range asked(hosted, mentioned, assignee, agentID) {
+		for _, id := range asked(answers, mentioned, assignee, agentID) {
+			if bridged[id] {
+				explicit := id == agentID || slices.ContainsFunc(mentioned, func(m *Member) bool { return m.ID == id })
+				if _, err := c.askBridge(c.members[id], bridgeAsk{task: taskID, kind: "message", comment: &commentID, explicit: explicit}); err != nil {
+					return err
+				}
+				continue
+			}
 			// Stored with the comment, so the request outlives a full queue or a restart.
 			if err := c.requestAgent(agentRequest{kind: "reply", task: taskID, agent: id, author: c.p.Member, comment: &commentID}); err != nil {
 				return err
 			}
 		}
 		// Talking on the agent's own task may be worth remembering: capture the chat once it quiets.
-		if hosted[assignee] || resume {
+		if hosted[assignee] || hosted[agentID] {
 			dueNow, err := enqueueCapture(c.ctx, c.tx, c.p.Org.ID, taskID, c.p.Member.ID)
 			if err != nil {
 				return err
