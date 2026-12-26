@@ -1,296 +1,144 @@
 package app.handoff
 
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
+import okhttp3.Cache
+import okhttp3.Call
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class AuthException : IOException("signed out")
+class AuthException : IOException("Signed out")
 
+/** The server answered, and said no. Anything else that's an IOException means it wasn't reached. */
 class ApiException(val code: Int, message: String) : IOException(message)
 
-/** Runs a blocking call on IO; 401 → onSignedOut, other failures → onError. */
-suspend fun <T> callApi(onSignedOut: () -> Unit, onError: (String) -> Unit, block: () -> T): T? = try {
-    withContext(Dispatchers.IO) { block() }
-} catch (e: AuthException) {
-    onSignedOut()
-    null
-} catch (e: Exception) {
-    onError(e.message ?: "request failed")
-    null
-}
+private val JSON_TYPE = "application/json".toMediaType()
 
-@Serializable
-data class Member(
-    val id: String,
-    val name: String,
-    val kind: String = "human",
-    val email: String = "",
-    val role: String = "",
-)
+/** Client for the same HTTP API the web app uses: session cookie + X-Handoff header. */
+class Api(val host: String, var cookie: String?, cache: Cache? = null) {
+    // Redirects aren't followed: OkHttp would carry the session cookie along to another host.
+    private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .cache(cache)
+        .build()
 
-@Serializable
-data class Todo(
-    val id: String,
-    val text: String,
-    val done: Boolean = false,
-    val position: Int = 0,
-    val result: String? = null,
-)
+    class Me(val member: Member?, val orgName: String, val apex: Boolean)
 
-@Serializable
-data class TodoProgress(val done: Int, val total: Int)
+    private fun request(path: String) = Request.Builder()
+        .url("$host$path")
+        .header("X-Handoff", "1")
+        .apply { cookie?.let { header("Cookie", "handoff_session=$it") } }
 
-@Serializable
-data class TaskItem(
-    val id: String,
-    val title: String,
-    val body: String = "",
-    val status: String,
-    val priority: Int = 2,
-    val project: String = "",
-    val project_id: String = "",
-    val assignee: Member? = null,
-    val due: String? = null,
-    val labels: List<String> = emptyList(),
-    val claimed_by: Member? = null,
-    val created_by: Member? = null,
-    val waiting_on: Member? = null,
-    val blocked_by: List<String> = emptyList(),
-    val deleted_at: String? = null,
-    val triage: String? = null,
-    val repeat: String? = null,
-    val ready: Boolean = false,
-    val unseen: Boolean = false,
-    val todos: List<Todo> = emptyList(),
-    val todo_progress: TodoProgress? = null,
-    val agent_note: String? = null,
-    val url: String = "",
-)
-
-@Serializable
-data class Comment(
-    val id: String,
-    val author: Member? = null,
-    val body: String,
-    val created_at: String = "",
-)
-
-@Serializable
-data class Project(val id: String, val name: String, val open_tasks: Int = 0)
-
-@Serializable
-data class Notification(
-    val id: Long,
-    val kind: String,
-    val task_id: String = "",
-    val task_title: String = "",
-    val actor: Member? = null,
-    val excerpt: String? = null,
-    val read: Boolean = false,
-    val at: String = "",
-)
-
-@Serializable
-private data class RedeemOut(val token: String, val member: Member? = null)
-
-/** One task the quick-add parser produced; serializes to create_tasks' NewTask. */
-data class NewTask(
-    val title: String,
-    val due: String? = null,
-    val assignee: String? = null,
-    val project: String? = null,
-    val priority: Int? = null,
-    val repeat: String? = null,
-)
-
-/** Client for the same HTTP API the web SPA uses: session cookie + X-Handoff CSRF header. */
-class Api(private val host: String, var cookie: String?) {
-    private val client = OkHttpClient()
-    private val json = Json { ignoreUnknownKeys = true }
-
-    class Me(val member: Member?, val orgName: String, val orgSlug: String, val apex: Boolean)
-
-    private fun parseError(body: String, fallback: String): String = try {
-        json.parseToJsonElement(body).jsonObject["error"]?.let { it.toString().trim('"') } ?: fallback
-    } catch (_: Exception) {
-        fallback
-    }
-
-    private fun execute(req: Request): Pair<Int, String> {
+    private fun <T> run(req: Request, client: OkHttpClient = this.client, read: (okhttp3.Response) -> T): T =
         client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
             if (resp.code == 401) throw AuthException()
-            if (!resp.isSuccessful) throw ApiException(resp.code, parseError(body, "HTTP ${resp.code}"))
-            return resp.code to body
+            if (!resp.isSuccessful) throw ApiException(resp.code, errorText(resp.body.string(), resp.code))
+            read(resp)
         }
+
+    private fun errorText(body: String, code: Int): String =
+        runCatching { json.parseToJsonElement(body).jsonObject.str("error") }.getOrNull()
+            ?: "The server answered with an error ($code)"
+
+    /** An answer that isn't the server's own (a proxy's page, a cut connection) counts as its trouble, not ours. */
+    private fun parse(body: String): JsonObject = try {
+        json.parseToJsonElement(body).jsonObject
+    } catch (_: IllegalArgumentException) {
+        throw ApiException(502, "The server's answer couldn't be read")
     }
 
-    private fun http(path: String, method: String = "GET", jsonBody: JsonObject? = null): String {
-        val body = when {
-            jsonBody != null -> jsonBody.toString().toRequestBody("application/json".toMediaType())
-            method == "POST" -> "{}".toRequestBody("application/json".toMediaType())
-            else -> null
+    private fun send(path: String, body: JsonObject, client: OkHttpClient = this.client): JsonObject =
+        run(request(path).post(body.toString().toRequestBody(JSON_TYPE)).build(), client) { parse(it.body.string()) }
+
+    private fun get(path: String): JsonObject =
+        run(request(path).build()) { parse(it.body.string()) }
+
+    fun tool(name: String, vararg args: Pair<String, Any?>): JsonObject = send("/api/tools/$name", obj(*args))
+
+    /** The assistant answers when its turn ends, which can take minutes. */
+    fun slowTool(name: String, args: JsonObject): JsonObject =
+        send("/api/tools/$name", args, client.newBuilder().readTimeout(6, TimeUnit.MINUTES).build())
+
+    /** Every task of a search, paging at the server's largest page. */
+    fun allTasks(vararg args: Pair<String, Any?>): JsonObject {
+        val all = mutableListOf<kotlinx.serialization.json.JsonElement>()
+        while (true) {
+            val page = tool("search_tasks", *args, "limit" to PAGE, "offset" to all.size)["tasks"] as? JsonArray ?: break
+            all.addAll(page)
+            if (page.size < PAGE) break
         }
-        val req = Request.Builder()
-            .url("$host$path")
-            .method(method, body)
-            .header("X-Handoff", "1")
-            .apply { cookie?.let { header("Cookie", "handoff_session=$it") } }
-            .build()
-        return execute(req).second
+        return obj("tasks" to JsonArray(all))
     }
 
-    /** Reachable workspace? Returns the /api/me payload basics (member may be null pre-sign-in). */
     fun me(): Me {
-        val o = json.parseToJsonElement(http("/api/me")).jsonObject
-        val org = o["org"]?.jsonObject
-        val member = o["member"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }
-            ?.let { json.decodeFromJsonElement(Member.serializer(), it) }
+        val o = get("/api/me")
         return Me(
-            member = member,
-            orgName = org?.get("name")?.toString()?.trim('"').orEmpty(),
-            orgSlug = org?.get("slug")?.toString()?.trim('"').orEmpty(),
-            apex = o["apex"]?.toString() == "true",
+            member = o["member"]?.takeIf { it !is JsonNull }?.to(),
+            orgName = (o["org"] as? JsonObject)?.str("name").orEmpty(),
+            apex = o.str("apex") == "true",
         )
     }
 
     /** Emails the magic link; in dev mode returns the link itself. */
-    fun login(email: String): String? {
-        val out = http("/api/login", "POST", buildJsonObject { put("email", email); put("next", "/") })
-        return json.parseToJsonElement(out).jsonObject["dev_link"]?.toString()?.trim('"')
-    }
+    fun login(email: String): String? = send("/api/login", obj("email" to email, "next" to "/")).str("dev_link")
 
     /** Redeems a magic-link token for the session cookie. The cookie travels as Set-Cookie. */
     fun verifyToken(token: String): String {
-        val req = Request.Builder()
-            .url("$host/auth/verify")
-            .post(FormBody.Builder().add("token", token).build())
-            .build()
-        client.newBuilder().followRedirects(false).build().newCall(req).execute().use { resp ->
-            val c = resp.headers("Set-Cookie")
-                .mapNotNull { Regex("handoff_session=([^;]*)").find(it)?.groupValues?.get(1) }
-                .firstOrNull { it.isNotEmpty() }
-            if (c != null) return c
-            if (resp.code in 300..399) throw ApiException(resp.code, "link expired or already used")
-            throw ApiException(resp.code, "sign-in failed (${resp.code})")
+        val req = Request.Builder().url("$host/auth/verify").post(FormBody.Builder().add("token", token).build()).build()
+        client.newCall(req).execute().use { resp ->
+            resp.headers("Set-Cookie")
+                .firstNotNullOfOrNull { Regex("handoff_session=([^;]+)").find(it)?.groupValues?.get(1) }
+                ?.let { return it }
+            throw ApiException(resp.code, "That link has expired or was already used")
         }
     }
 
-    private fun tool(name: String, args: JsonObject = JsonObject(emptyMap())): JsonObject =
-        json.parseToJsonElement(http("/api/tools/$name", "POST", args)).jsonObject
-
-    private fun tasks(key: String, out: JsonObject): List<TaskItem> =
-        (out[key] as? kotlinx.serialization.json.JsonArray)
-            ?.map { json.decodeFromJsonElement(TaskItem.serializer(), it) } ?: emptyList()
-
-    fun searchTasks(query: String = "", projectId: String? = null): List<TaskItem> =
-        tasks("tasks", tool("search_tasks", buildJsonObject {
-            if (query.isNotEmpty()) put("query", query)
-            if (projectId != null) put("project", projectId)
-            put("limit", 500)
-        }))
-
-    /** The "My tasks" feed: open tasks assigned to me, recent first. */
-    fun myTasks(): List<TaskItem> =
-        tasks("tasks", tool("search_tasks", buildJsonObject {
-            put("assignee", "me"); put("sort", "recent"); put("limit", 500)
-        }))
-
-    fun projects(): List<Project> =
-        (tool("list_projects")["projects"] as? kotlinx.serialization.json.JsonArray)
-            ?.map { json.decodeFromJsonElement(Project.serializer(), it) } ?: emptyList()
-
-    fun createProject(name: String) {
-        tool("create_project", buildJsonObject { put("name", name); put("visibility", "company") })
+    /** Swaps a "Pair a device" code for a session token. */
+    fun redeemCode(code: String) {
+        cookie = send("/api/app/redeem", obj("code" to code)).str("token")
     }
-
-    fun members(): List<Member> =
-        (tool("list_members")["members"] as? kotlinx.serialization.json.JsonArray)
-            ?.map { json.decodeFromJsonElement(Member.serializer(), it) } ?: emptyList()
-
-    fun inbox(): Pair<List<Notification>, Int> {
-        val out = tool("inbox", buildJsonObject { put("limit", 200) })
-        val items = (out["notifications"] as? kotlinx.serialization.json.JsonArray)
-            ?.map { json.decodeFromJsonElement(Notification.serializer(), it) } ?: emptyList()
-        val unread = out["unread"]?.toString()?.toIntOrNull() ?: items.count { !it.read }
-        return items to unread
-    }
-
-    fun markRead(ids: List<Long>? = null, task: String? = null, all: Boolean = false) {
-        tool("mark_read", buildJsonObject {
-            if (all) put("all", true)
-            if (task != null) put("task", task)
-            if (ids != null) put("ids", kotlinx.serialization.json.buildJsonArray { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
-        })
-    }
-
-    /** Swaps a "Pair a device" code for a session token (POST /api/app/redeem). */
-    fun redeemCode(code: String): Member {
-        val out = http("/api/app/redeem", "POST", buildJsonObject { put("code", code) })
-        val r = json.decodeFromJsonElement(RedeemOut.serializer(), json.parseToJsonElement(out).jsonObject)
-        cookie = r.token
-        return r.member ?: Member(id = "", name = "")
-    }
-
-    fun task(id: String): Pair<TaskItem, List<Comment>> {
-        val out = tool("get_task", buildJsonObject { put("id", id) })
-        val task = json.decodeFromJsonElement(TaskItem.serializer(), out["task"]!!)
-        val comments = (out["comments"] as? kotlinx.serialization.json.JsonArray)
-            ?.map { json.decodeFromJsonElement(Comment.serializer(), it) } ?: emptyList()
-        return task to comments
-    }
-
-    fun createTasks(tasks: List<NewTask>) {
-        tool("create_tasks", buildJsonObject {
-            put("tasks", kotlinx.serialization.json.buildJsonArray {
-                tasks.forEach { t ->
-                    add(buildJsonObject {
-                        put("title", t.title)
-                        t.due?.let { put("due", it) }
-                        t.assignee?.let { put("assignee", it) }
-                        t.project?.let { put("project", it) }
-                        t.priority?.let { put("priority", it) }
-                        t.repeat?.let { put("repeat", it) }
-                    })
-                }
-            })
-        })
-    }
-
-    fun reopenTask(id: String) {
-        tool("update_task", buildJsonObject { put("id", id); put("status", "open") })
-    }
-
-    fun setTodoDone(todoId: String, done: Boolean) {
-        tool("update_todo", buildJsonObject { put("id", todoId); put("done", done) })
-    }
-
-    fun comment(taskId: String, body: String) {
-        tool("comment", buildJsonObject { put("id", taskId); put("body", body) })
-    }
-
-    fun claim(taskId: String) = tool("claim_task", buildJsonObject { put("id", taskId) })
-
-    fun release(taskId: String) = tool("release_task", buildJsonObject { put("id", taskId) })
-
-    fun close(taskId: String) = tool("close_task", buildJsonObject { put("id", taskId) })
 
     fun logout() {
-        try {
-            http("/api/logout", "POST", JsonObject(emptyMap()))
-        } catch (_: Exception) {
-            // Local sign-out matters even if the server can't be reached.
-        }
+        send("/api/logout", obj())
+    }
+
+    /** parent is "task" or "note". */
+    fun upload(parent: String, id: String, name: String, bytes: ByteArray): Attachment {
+        val url = "$host/api/uploads".toHttpUrl().newBuilder().addQueryParameter(parent, id).addQueryParameter("name", name).build()
+        val req = request("/api/uploads").url(url).post(bytes.toRequestBody("application/octet-stream".toMediaType())).build()
+        return run(req) { parse(it.body.string()).to() }
+    }
+
+    /** A file or picture. Only the workspace's own addresses get the session cookie. */
+    fun bytes(url: String): ByteArray {
+        val req = if (url.startsWith("/") && !url.startsWith("//")) request(url).build()
+        else Request.Builder().url(url.toHttpUrl()).build()
+        return run(req) { it.body.bytes() }
+    }
+
+    /** What push needs to start here, or null when the server doesn't send any (or is too old to say). */
+    fun push(): FcmConfig? = try {
+        get("/api/app/push")["fcm"]?.takeIf { it is JsonObject }?.to()
+    } catch (e: AuthException) {
+        throw e
+    } catch (_: ApiException) {
+        null // an older server doesn't know the address, or answers with the web app's page
+    }
+
+    /** The live stream; the server pings every 25 seconds, so a silent minute is a lost connection. */
+    fun live(): Call = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).cache(null).build()
+        .newCall(request("/api/live").header("Accept", "text/event-stream").build())
+
+    private companion object {
+        const val PAGE = 500
     }
 }

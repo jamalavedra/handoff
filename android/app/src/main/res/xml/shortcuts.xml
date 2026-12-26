@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="add" android:icon="@drawable/ic_shortcut_add" android:shortcutShortLabel="@string/add_task">
+        <intent android:action="app.handoff.ADD" android:targetPackage="app.handoff" android:targetClass="app.handoff.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="today" android:icon="@drawable/ic_shortcut_today" android:shortcutShortLabel="@string/today">
+        <intent android:action="app.handoff.TODAY" android:targetPackage="app.handoff" android:targetClass="app.handoff.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- A hand-off arrow into a circle: tasks passed between people and agents. -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,34m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,50 L64,50 L64,58 L48,58 L48,72 L76,72 L70,66 L76,60 L90,74 L76,88 L70,82 L76,76 L44,76 L44,62 L36,62 Z" />
+<!-- The web app's mark: a check on ink (web/public/icon-maskable-512.png). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M38,56.5L49.5,68L70,43" android:strokeColor="#FFFFFFFF" android:strokeWidth="7.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>
