@@ -1,11 +1,20 @@
 package app.handoff
 
+import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Does things in the app, then asks the server what came of it. */
@@ -149,6 +158,48 @@ class BehaviourTest : AppTest() {
         see("New task")
     }
 
+    @Test fun movesACardAndSavesTheLook() {
+        val project = server.tool("list_projects").list<Project>("projects").first { it.name == "Spring launch" }
+        val t = make(fresh("Paint the sign"), "project" to project.id, "assignee" to "me")
+        val view = fresh("Mine")
+        start("maya")
+        tap("Projects")
+        tap("Spring launch", whole = false)
+        see("Tasks", whole = true)
+        tap("View")
+        tap("Board")
+        back()
+        see("Working")
+        ui.onNode(hasText(t.title)).performTouchInput { longClick() }
+        see("Move “${t.title}” to")
+        tap("Working", last = true)
+        waitFor("it in progress") { task(t.id).task.status == "in_progress" }
+        tap("View")
+        see("Save as new view…")
+        tap("Save as new view…")
+        type("Name", view)
+        tap("Save")
+        fun saved() = server.tool("list_views").list<SavedView>("views").find { it.name == view }
+        waitFor("the view on the server") { saved()?.let { readPrefs(it.config).layout } == "board" }
+        see(view)
+        server.tool("delete_view", "id" to saved()!!.id)
+    }
+
+    @Test fun takesAPhotoAnotherAppShares() {
+        assumeTrue("adding to the gallery needs no permission since Android 10", Build.VERSION.SDK_INT >= 29)
+        val title = fresh("Broken shelf")
+        val photo = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "shelf-photo.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg") })!!
+        context.contentResolver.openOutputStream(photo)!!.use { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        start("maya")
+        see("My tasks")
+        open(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, photo))
+        see("shelf-photo")
+        type("Send contract tomorrow @Marta #Sales !1", title)
+        tap("Add task")
+        waitFor("the photo on the task") { find(title)?.let { server.tool("list_attachments", "task" to it.id).list<Attachment>("attachments").singleOrNull()?.isImage } == true }
+        context.contentResolver.delete(photo, null, null)
+    }
+
     @Test fun editsANote() {
         val project = server.tool("list_projects").list<Project>("projects").first { it.name == "Spring launch" }
         val title = fresh("Tone")
@@ -202,6 +253,18 @@ class BehaviourTest : AppTest() {
         waitFor("the guest's message") { task(arg("note_task")).comments.any { it.body == "Thank you for sharing" && it.author?.guest == true } }
         absent("Attach files")
         task(arg("note_task")).comments.filter { it.author?.guest == true }.forEach { server.tool("delete_comment", "comment" to it.id) }
+    }
+
+    /** What a cold start does: everything is made anew from what's on the device. */
+    @Test fun staysSignedInWhenOpenedAgain() {
+        start("maya")
+        see("My tasks")
+        lateinit var again: Store
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { again = Store(context) }
+        assertTrue(again.signedIn)
+        assertEquals("maya@acme.test", again.me?.email)
+        assertEquals(store.api?.cookie, again.api?.cookie)
+        assertEquals("Acme Goods", again.orgName)
     }
 
     @Test fun signsInAndOut() {

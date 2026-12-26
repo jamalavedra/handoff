@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -68,8 +69,9 @@ abstract class AppTest {
 
     @After fun leaveAsFound() {
         online(true)
+        val keep = seeded ?: return // the test never got as far as knowing what isn't its own
         waitFor("the server again", 30) { server.me().member != null }
-        (everything() - seeded.orEmpty()).forEach { (id, trash) -> server.tool(trash, "id" to id) }
+        (everything() - keep).forEach { (id, trash) -> server.tool(trash, "id" to id) }
     }
 
     private fun signIn(who: String): Api {
@@ -108,13 +110,19 @@ abstract class AppTest {
     // Texts and names both count: an icon has only the latter.
     private fun named(text: String, whole: Boolean) = hasText(text, substring = !whole) or hasContentDescription(text, substring = !whole)
 
-    fun waitFor(what: String, seconds: Long = 15, check: () -> Boolean) = ui.waitUntil(what, seconds * 1000) {
-        try {
-            check()
-        } catch (_: java.io.IOException) {
-            false // the emulator's network takes a moment to come back
+    fun waitFor(what: String, seconds: Long = 15, check: () -> Boolean) = try {
+        ui.waitUntil(what, seconds * 1000) {
+            try {
+                check()
+            } catch (_: java.io.IOException) {
+                false // the emulator's network takes a moment to come back
+            }
         }
+    } catch (e: ComposeTimeoutException) {
+        shot("failed-${javaClass.simpleName}-${System.currentTimeMillis()}")
+        throw e
     }
+
     fun see(text: String, whole: Boolean = false) = waitFor("“$text” on screen") { ui.onAllNodes(named(text, whole)).fetchSemanticsNodes().isNotEmpty() }
     fun gone(text: String, whole: Boolean = false) = waitFor("no “$text” on screen") { ui.onAllNodes(named(text, whole)).fetchSemanticsNodes().isEmpty() }
 
