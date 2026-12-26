@@ -1,12 +1,18 @@
 package app.handoff
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -36,6 +42,18 @@ fun LiveMsg.touches(key: String): Boolean = when (kind) {
     "sidebar" -> key == "projects"
     "presence" -> (task.isNotEmpty() && key == "task:$task") || (note.isNotEmpty() && key == "note:$note")
     else -> true
+}
+
+/** Whether there's a network, and again each time it's another one: a dead connection can take a minute to say so. */
+fun networks(context: Context): Flow<Boolean> = callbackFlow {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { trySend(true) }
+        override fun onLost(network: Network) { trySend(false) }
+    }
+    if (manager.activeNetwork == null) trySend(false)
+    manager.registerDefaultNetworkCallback(callback)
+    awaitClose { manager.unregisterNetworkCallback(callback) }
 }
 
 /** Listens until cancelled, reconnecting after a drop. onUp runs on each connection, to catch up on what was missed. */

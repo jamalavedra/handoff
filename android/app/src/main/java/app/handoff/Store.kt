@@ -112,6 +112,9 @@ class Query<T : Any> {
 class Store(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val session = Session(context)
+
+    // Shared by every client, since two may not use one folder; and before api, which is made with it.
+    private val http = Cache(File(context.cacheDir, "http"), 50L * 1024 * 1024)
     val outbox = Outbox(File(context.filesDir, "outbox.json"))
 
     /** This device's own choices: how lists look, the theme, unsaved text. */
@@ -140,8 +143,6 @@ class Store(private val context: Context) {
     val waiting get() = outbox.pending.value.filter { it.owner == owner }
 
     fun mine(t: PendingTask) = t.owner == owner
-
-    private val http by lazy { Cache(File(context.cacheDir, "http"), 50L * 1024 * 1024) }
 
     fun newApi(host: String, cookie: String?) = Api(host, cookie, http)
 

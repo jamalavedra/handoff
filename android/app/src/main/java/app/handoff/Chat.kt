@@ -128,7 +128,8 @@ private fun Thread(d: TaskDetail, modifier: Modifier) {
         }
     }
     if (at != null && (found.first.isNotEmpty() || found.second.isNotEmpty())) HCard(Modifier.padding(horizontal = 12.dp).heightIn(max = 260.dp)) {
-        LazyColumn {
+        // From the bottom up: tasks arrive a moment later, and must not move a name from under a finger.
+        LazyColumn(reverseLayout = true) {
             items(found.first.size) { i -> found.first[i].let { m -> MenuRow(if (m.isAgent) Icons.Outlined.SmartToy else Icons.Outlined.PersonOutline, m.name, { insert("@${m.name} ") }) } }
             items(found.second.size) { i -> found.second[i].let { x -> MenuRow(Icons.Outlined.CheckBox, x.title, { insert(taskLink(x)) }, end = x.project) } }
         }

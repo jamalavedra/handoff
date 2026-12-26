@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -202,6 +204,7 @@ private fun Live() {
     val store = LocalStore.current
     val owner = LocalLifecycleOwner.current
     val api = store.api ?: return
+    val ctx = LocalContext.current
     LaunchedEffect(api, owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
@@ -213,16 +216,19 @@ private fun Live() {
                     // Offline: what's known stands.
                 }
             }
-            listen(api, onUp = {
+            networks(ctx).collectLatest { up ->
+                api.reconnect()
+                if (!up) store.online = false
+                else listen(api, onUp = {
                 store.scope.launch {
                     store.online = true
                     store.changes.emit(LiveMsg())
                     store.sendWaiting()
                 }
             }, onDown = { store.online = false }, onSignedOut = store::signOut, onMessage = { m -> store.scope.launch { store.hear(m) } })
+            }
         }
     }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     LifecycleStartEffect(Unit) { onStopOrDispose { updateWidgets(ctx) } }
     PushSetup(api)
 }

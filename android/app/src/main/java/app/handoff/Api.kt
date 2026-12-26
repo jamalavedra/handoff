@@ -134,6 +134,9 @@ class Api(val host: String, var cookie: String?, cache: Cache? = null) {
         null // an older server doesn't know the address, or answers with the web app's page
     }
 
+    /** After a change of network the connections kept open are dead, and a call on one would wait for nothing. */
+    fun reconnect() = client.connectionPool.evictAll()
+
     /** The live stream; the server pings every 25 seconds, so a silent minute is a lost connection. */
     fun live(): Call = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).cache(null).build()
         .newCall(request("/api/live").header("Accept", "text/event-stream").build())
