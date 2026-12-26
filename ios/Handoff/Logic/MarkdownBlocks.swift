@@ -113,7 +113,7 @@ func mentionRanges(_ s: String, _ names: [String]) -> [Range<String.Index>] {
 }
 
 // inAppRoute is the screen a link opens, if it's one of the workspace's own pages.
-enum Route: Hashable { case task(String), project(String), note(String), automations, assistant, today, add }
+enum Route: Hashable { case task(String), project(String), note(String), automations, search, assistant, today, add }
 func route(for url: URL, base: URL?) -> Route? {
     var parts = url.pathComponents.filter { $0 != "/" }
     if url.scheme == "handoff" { if let h = url.host { parts.insert(h, at: 0) } }

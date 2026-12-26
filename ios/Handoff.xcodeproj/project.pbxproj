@@ -12,15 +12,150 @@
 			path = Handoff;
 			sourceTree = "<group>";
 		};
+		11AA00000000000000000A00 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		11AA00000000000000000002 /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		11AA00000000000000000003 /* Share */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Share;
+			sourceTree = "<group>";
+		};
+		11AA00000000000000000004 /* HandoffTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HandoffTests;
+			sourceTree = "<group>";
+		};
+		11AA00000000000000000005 /* HandoffUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HandoffUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXBuildFile section */
+		11B000000000000000000002 /* HandoffWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 11F000000000000000000002 /* HandoffWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		11B000000000000000000003 /* HandoffShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 11F000000000000000000003 /* HandoffShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		11C300000000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				11B000000000000000000002 /* HandoffWidgets.appex in Embed Foundation Extensions */,
+				11B000000000000000000003 /* HandoffShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXContainerItemProxy section */
+		11E100000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 11DD000000000000000002 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 11BB00000000000000000002;
+			remoteInfo = HandoffWidgets;
+		};
+		11E100000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 11DD000000000000000002 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 11BB00000000000000000003;
+			remoteInfo = HandoffShare;
+		};
+		11E100000000000000000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 11DD000000000000000002 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 11BB000000000000000001;
+			remoteInfo = Handoff;
+		};
+		11E100000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 11DD000000000000000002 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 11BB000000000000000001;
+			remoteInfo = Handoff;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		11E200000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 11BB00000000000000000002 /* HandoffWidgets */;
+			targetProxy = 11E100000000000000000002 /* PBXContainerItemProxy */;
+		};
+		11E200000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 11BB00000000000000000003 /* HandoffShare */;
+			targetProxy = 11E100000000000000000003 /* PBXContainerItemProxy */;
+		};
+		11E200000000000000000004 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 11BB000000000000000001 /* Handoff */;
+			targetProxy = 11E100000000000000000004 /* PBXContainerItemProxy */;
+		};
+		11E200000000000000000005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 11BB000000000000000001 /* Handoff */;
+			targetProxy = 11E100000000000000000005 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXFileReference section */
 		11FF000000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		11FF000000000000000002 /* Handoff.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Handoff.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		11F000000000000000000002 /* HandoffWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HandoffWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		11F000000000000000000003 /* HandoffShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HandoffShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		11F000000000000000000004 /* HandoffTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HandoffTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		11F000000000000000000005 /* HandoffUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HandoffUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		11F100000000000000000000 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widgets-Info.plist"; sourceTree = "<group>"; };
+		11F100000000000000000001 /* Share-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Share-Info.plist"; sourceTree = "<group>"; };
+		11F100000000000000000002 /* Handoff.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Handoff.entitlements"; sourceTree = "<group>"; };
+		11F100000000000000000003 /* Extensions.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Extensions.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		11CC000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C400000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C400000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C400000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C400000000000000000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -34,7 +169,16 @@
 			isa = PBXGroup;
 			children = (
 				11FF000000000000000001 /* Info.plist */,
+				11F100000000000000000000 /* Widgets-Info.plist */,
+				11F100000000000000000001 /* Share-Info.plist */,
+				11F100000000000000000002 /* Handoff.entitlements */,
+				11F100000000000000000003 /* Extensions.entitlements */,
 				11AA000000000000000001 /* Handoff */,
+				11AA00000000000000000A00 /* Shared */,
+				11AA00000000000000000002 /* Widgets */,
+				11AA00000000000000000003 /* Share */,
+				11AA00000000000000000004 /* HandoffTests */,
+				11AA00000000000000000005 /* HandoffUITests */,
 				11EE000000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -43,6 +187,10 @@
 			isa = PBXGroup;
 			children = (
 				11FF000000000000000002 /* Handoff.app */,
+				11F000000000000000000002 /* HandoffWidgets.appex */,
+				11F000000000000000000003 /* HandoffShare.appex */,
+				11F000000000000000000004 /* HandoffTests.xctest */,
+				11F000000000000000000005 /* HandoffUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -57,13 +205,17 @@
 				11C10000000000000001 /* Sources */,
 				11CC000000000000000001 /* Frameworks */,
 				11C20000000000000001 /* Resources */,
+				11C300000000000000000001 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				11E200000000000000000002 /* PBXTargetDependency */,
+				11E200000000000000000003 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				11AA000000000000000001 /* Handoff */,
+				11AA00000000000000000A00 /* Shared */,
 			);
 			name = Handoff;
 			packageProductDependencies = (
@@ -71,6 +223,98 @@
 			productName = Handoff;
 			productReference = 11FF000000000000000002 /* Handoff.app */;
 			productType = "com.apple.product-type.application";
+		};
+		11BB00000000000000000002 /* HandoffWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 115500000000000000000012 /* Build configuration list for PBXNativeTarget "HandoffWidgets" */;
+			buildPhases = (
+				11C100000000000000000002 /* Sources */,
+				11C400000000000000000002 /* Frameworks */,
+				11C200000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				11AA00000000000000000002 /* Widgets */,
+				11AA00000000000000000A00 /* Shared */,
+			);
+			name = HandoffWidgets;
+			packageProductDependencies = (
+			);
+			productName = HandoffWidgets;
+			productReference = 11F000000000000000000002 /* HandoffWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		11BB00000000000000000003 /* HandoffShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 115500000000000000000013 /* Build configuration list for PBXNativeTarget "HandoffShare" */;
+			buildPhases = (
+				11C100000000000000000003 /* Sources */,
+				11C400000000000000000003 /* Frameworks */,
+				11C200000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				11AA00000000000000000003 /* Share */,
+				11AA00000000000000000A00 /* Shared */,
+			);
+			name = HandoffShare;
+			packageProductDependencies = (
+			);
+			productName = HandoffShare;
+			productReference = 11F000000000000000000003 /* HandoffShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		11BB00000000000000000004 /* HandoffTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 115500000000000000000014 /* Build configuration list for PBXNativeTarget "HandoffTests" */;
+			buildPhases = (
+				11C100000000000000000004 /* Sources */,
+				11C400000000000000000004 /* Frameworks */,
+				11C200000000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				11E200000000000000000004 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				11AA00000000000000000004 /* HandoffTests */,
+			);
+			name = HandoffTests;
+			packageProductDependencies = (
+			);
+			productName = HandoffTests;
+			productReference = 11F000000000000000000004 /* HandoffTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		11BB00000000000000000005 /* HandoffUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 115500000000000000000015 /* Build configuration list for PBXNativeTarget "HandoffUITests" */;
+			buildPhases = (
+				11C100000000000000000005 /* Sources */,
+				11C400000000000000000005 /* Frameworks */,
+				11C200000000000000000005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				11E200000000000000000005 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				11AA00000000000000000005 /* HandoffUITests */,
+			);
+			name = HandoffUITests;
+			packageProductDependencies = (
+			);
+			productName = HandoffUITests;
+			productReference = 11F000000000000000000005 /* HandoffUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
@@ -84,6 +328,20 @@
 				TargetAttributes = {
 					11BB000000000000000001 = {
 						CreatedOnToolsVersion = 26.6;
+					};
+					11BB00000000000000000002 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					11BB00000000000000000003 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					11BB00000000000000000004 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 11BB000000000000000001;
+					};
+					11BB00000000000000000005 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 11BB000000000000000001;
 					};
 				};
 			};
@@ -102,12 +360,44 @@
 			projectRoot = "";
 			targets = (
 				11BB000000000000000001 /* Handoff */,
+				11BB00000000000000000002 /* HandoffWidgets */,
+				11BB00000000000000000003 /* HandoffShare */,
+				11BB00000000000000000004 /* HandoffTests */,
+				11BB00000000000000000005 /* HandoffUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		11C20000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C200000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C200000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C200000000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C200000000000000000005 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -124,6 +414,34 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		11C100000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C100000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C100000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11C100000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -131,6 +449,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -179,7 +498,11 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -194,6 +517,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -236,7 +560,11 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				TARGETED_DEVICE_FAMILY = 1;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -251,14 +579,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Handoff.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -268,8 +594,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
+							};
 			name = Debug;
 		};
 		11660000000000000004 /* Release */ = {
@@ -277,14 +602,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Handoff.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -294,7 +617,128 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+							};
+			name = Release;
+		};
+		116600000000000000000020 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		116600000000000000000021 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		116600000000000000000030 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Share-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		116600000000000000000031 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Extensions.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Share-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		116600000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Handoff.app/Handoff";
+			};
+			name = Debug;
+		};
+		116600000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Handoff.app/Handoff";
+			};
+			name = Release;
+		};
+		116600000000000000000050 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Handoff;
+			};
+			name = Debug;
+		};
+		116600000000000000000051 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.handoff.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Handoff;
 			};
 			name = Release;
 		};
@@ -315,6 +759,42 @@
 			buildConfigurations = (
 				11660000000000000001 /* Debug */,
 				11660000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		115500000000000000000012 /* Build configuration list for PBXNativeTarget "HandoffWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				116600000000000000000020 /* Debug */,
+				116600000000000000000021 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		115500000000000000000013 /* Build configuration list for PBXNativeTarget "HandoffShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				116600000000000000000030 /* Debug */,
+				116600000000000000000031 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		115500000000000000000014 /* Build configuration list for PBXNativeTarget "HandoffTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				116600000000000000000040 /* Debug */,
+				116600000000000000000041 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		115500000000000000000015 /* Build configuration list for PBXNativeTarget "HandoffUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				116600000000000000000050 /* Debug */,
+				116600000000000000000051 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

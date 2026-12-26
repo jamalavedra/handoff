@@ -207,3 +207,15 @@ struct InboxAndSidebarTests {
         #expect(runLine(r, now: isoTime("2026-10-13T12:00:00Z")!) == "Webhook · 2h ago · 1 h 5 min · Legal bot")
     }
 }
+
+struct SharedTextTests {
+    @Test func makesATaskOfWhatWasShared() {
+        #expect(sharedTask(said: ["Great article"], links: ["https://a.b/c"]) == ("Great article", "https://a.b/c"))
+        #expect(sharedTask(said: ["https://a.b/c"], links: ["https://a.b/c"]) == ("", "https://a.b/c"))
+        #expect(sharedTask(said: ["One\nTwo"], links: []) == ("One", "One\nTwo"))
+        let long = String(repeating: "x", count: 200)
+        #expect(sharedTask(said: [long], links: []).title.count == 120)
+        #expect(sharedTask(said: [long], links: []).body == long)
+        #expect(sharedTask(said: [], links: []) == ("", ""))
+    }
+}

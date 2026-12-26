@@ -15,6 +15,10 @@ struct ViewFilter: Codable, Equatable {
         due = try c.decodeIfPresent([String].self, forKey: .due) ?? []
         props = try c.decodeIfPresent([String: [String]].self, forKey: .props) ?? [:]
     }
+    subscript(prop id: String) -> [String] {
+        get { props[id] ?? [] }
+        set { props[id] = newValue.isEmpty ? nil : newValue }
+    }
     var count: Int { status.count + priority.count + due.count + props.values.reduce(0) { $0 + $1.count } }
 }
 

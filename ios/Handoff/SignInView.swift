@@ -53,7 +53,7 @@ struct SignInView: View {
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: 340)
-            Button("Continue") { _Concurrency.Task { await connect() } }
+            Button("Continue") { Job { await connect() } }
                 .buttonStyle(.borderedProminent)
                 .disabled(workspaceBase == nil || busy)
             if busy { ProgressView() }
@@ -70,7 +70,7 @@ struct SignInView: View {
         defer { busy = false }
         do {
             let probe = Client(base: base)
-            let m: Me = try await probe.get("api/me")
+            let m: Me = try await probe.get("/api/me")
             if m.apex == true || m.org == nil {
                 error = "That's the Handoff site, not a workspace — enter <slug>.<domain>."
                 return
@@ -110,7 +110,7 @@ struct SignInView: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .font(.body.monospaced())
-                    Button("Redeem") { _Concurrency.Task { await redeem(base: base) } }
+                    Button("Redeem") { Job { await redeem(base: base) } }
                         .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).count < 8 || busy)
                 }
                 .padding(.horizontal, 8).padding(.bottom, 8)
@@ -121,7 +121,7 @@ struct SignInView: View {
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal, 8) }
             WebView(url: webURL ?? base.appendingPathComponent("login"), host: base.host ?? "") { token in
-                _Concurrency.Task { await session.didSignIn(token: token) }
+                Job { await session.didSignIn(token: token) }
             }
         }
         .toolbar {
@@ -138,7 +138,7 @@ struct SignInView: View {
         defer { busy = false }
         do {
             let out: RedeemOut = try await Client(base: base)
-                .request("POST", "api/app/redeem", ["code": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+                .request("POST", "/api/app/redeem", ["code": code.trimmingCharacters(in: .whitespacesAndNewlines)])
             await session.didSignIn(token: out.token)
         } catch let e as APIError {
             switch e.status {

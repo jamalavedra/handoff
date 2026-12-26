@@ -88,6 +88,15 @@ enum Outbox {
     }
 }
 
+// quickAdd adds a task from outside the app: the share sheet, Siri, a shortcut or the Action Button.
+func quickAdd(_ text: String, body: String? = nil, id: String = "ios-\(UUID().uuidString)") async throws -> (parsed: QuickParsed, result: AddResult) {
+    guard let s = SavedSession.load(), s.member != nil, s.member?.role != "guest" else { throw APIError(status: 401, message: "Open Handoff and sign in first.") }
+    let refs = cachedRefs()
+    let parsed = parseQuickAdd(text, members: refs.members, projects: refs.projects)
+    guard !parsed.title.isEmpty else { throw APIError(status: 400, message: "Say what the task is.") }
+    return (parsed, try await Outbox.add(Pending(parsed, body: body, session: s, id: id), s))
+}
+
 // The names quick add understands, from the last time they were read.
 func cachedRefs() -> (members: [QuickRef], projects: [QuickRef]) {
     let m: MembersOut? = Cache.read("list_members"), p: ProjectsOut? = Cache.read("list_projects")
