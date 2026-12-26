@@ -202,7 +202,6 @@ struct InboxAndSidebarTests {
         #expect(projectLines(nil, ps).map(\.id) == ps.map(\.id))
         s.togglePin("b")
         #expect(projectLines(s, ps).allSatisfy { $0.title == nil })
-        s.togglePin("b")
         #expect(s.pins.isEmpty)
     }
 
