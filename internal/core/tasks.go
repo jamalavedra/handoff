@@ -426,12 +426,6 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		} else {
 			where += " AND t.deleted_at IS NULL"
 		}
-		var rank string
-		if q := strings.TrimSpace(in.Query); q != "" {
-			var match string
-			match, rank = matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "t.id", "t.title", "t.body")
-			where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
-		}
 		if in.Project != "" {
 			pr, err := c.resolveProject(in.Project)
 			if err != nil {
@@ -497,18 +491,27 @@ func (s *Service) SearchTasks(ctx context.Context, p *Principal, in SearchTasksI
 		where += w
 		args = append(args, a...)
 		order := "t.status IN ('done', 'cancelled'), t.priority, t.due_at NULLS LAST, t.created_at"
-		if rank != "" {
-			order = rank + " + " + fmt.Sprintf(seenBoost, "task", "t") + " DESC, " + order
-		}
+		q := strings.TrimSpace(in.Query)
+		byScore := true
 		switch in.Sort {
 		case "":
 		case "recent":
+			byScore = false
 			order = "coalesce(t.closed_at, t.updated_at) DESC, t.created_at DESC"
 		default:
 			return errf(ErrInvalid, "sort must be empty or recent")
 		}
-		add(" ORDER BY "+order+" LIMIT $%d", clampLimit(in.Limit, 50, 500))
-		add(" OFFSET $%d", max(in.Offset, 0))
+		limit, offset := clampLimit(in.Limit, 50, 500), max(in.Offset, 0)
+		if q != "" {
+			// Found first, then read: only the ones shown are worth loading whole.
+			ids, err := c.bestMatches("tasks", "t", q, where, byScore, order, args, limit, offset)
+			if err != nil {
+				return err
+			}
+			where, args = "t.id = ANY($1) ORDER BY array_position($1, t.id)", []any{ids}
+		} else {
+			where += fmt.Sprintf(" ORDER BY %s LIMIT %d OFFSET %d", order, limit, offset)
+		}
 		rs, err := c.queryTasks(where, args...)
 		if err != nil {
 			return err

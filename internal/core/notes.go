@@ -356,14 +356,16 @@ func (c *call) listNotes(in ListNotesIn) ([]*noteRow, error) {
 		}
 		add(" AND n.project_id = $%d", pr.ID)
 	}
-	order := ""
+	const order = "n.updated_at DESC, n.id"
+	limit, offset := clampLimit(in.Limit, 50, 200), max(in.Offset, 0)
 	if q := strings.TrimSpace(in.Query); q != "" {
-		match, rank := matchScore(q, func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }, "n.id", "n.title", "n.body")
-		where += fmt.Sprintf(" AND %s >= %v", match, matchMin)
-		order = rank + " + " + fmt.Sprintf(seenBoost, "note", "n") + " DESC, "
+		ids, err := c.bestMatches("notes", "n", q, where, true, order, args, limit, offset)
+		if err != nil {
+			return nil, err
+		}
+		return c.queryNotes("n.id = ANY($1) ORDER BY array_position($1, n.id)", ids)
 	}
-	add(" ORDER BY "+order+"n.updated_at DESC, n.id LIMIT $%d", clampLimit(in.Limit, 50, 200))
-	add(" OFFSET $%d", max(in.Offset, 0))
+	where += fmt.Sprintf(" ORDER BY %s LIMIT %d OFFSET %d", order, limit, offset)
 	return c.queryNotes(where, args...)
 }
 

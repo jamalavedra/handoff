@@ -86,7 +86,7 @@ Point `tasks.example.com` and `*.tasks.example.com` at the server. Caddy issues 
 
 | Variable | |
 |---|---|
-| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. |
+| `DATABASE_URL` | Postgres URL. The server creates and uses a restricted `handoff_app` role for all queries. Search needs the `pg_trgm` extension, which the server creates on start; if its login role may not, run `CREATE EXTENSION pg_trgm;` once in the database as its owner or a superuser. Searching long texts is fastest when that role is a superuser or has `BYPASSRLS` (only the search index uses it, for one workspace at a time); otherwise it works the same, more slowly. |
 | `HANDOFF_BASE_URL` | Public URL, e.g. `https://tasks.example.com`. Workspaces are `https://<slug>.tasks.example.com`. |
 | `HANDOFF_SECRET` | 32+ random characters, the same on every server and kept across restarts; the server won't start without it outside dev mode. |
 | `HANDOFF_SINGLE_ORG`, `HANDOFF_SINGLE_ORG_NAME`, `HANDOFF_ADMIN_EMAIL` | Self-host one workspace directly on `HANDOFF_BASE_URL`. |
